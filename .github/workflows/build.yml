@@ -21,6 +21,14 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android 34 platform
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-34" "build-tools;34.0.0"
+
       - name: Extract Project ZIP
         run: |
           ZIP=$(ls -t *.zip | head -1)
@@ -36,12 +44,16 @@ jobs:
 
       - name: Build APK
         run: |
-          PROJECT_DIR=$(dirname $(find extracted -name settings.gradle | head -1))
+          PROJECT_DIR=$(dirname "$(find extracted -name settings.gradle | head -1)")
           echo "Project: $PROJECT_DIR"
+          echo "sdk.dir=$ANDROID_HOME" > "$PROJECT_DIR/local.properties"
           gradle -p "$PROJECT_DIR" assembleDebug --stacktrace
+          APK=$(find "$PROJECT_DIR" -path '*outputs/apk/debug/*.apk' | head -1)
+          echo "APK: $APK"
+          cp "$APK" NOVA-AI.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: NOVA-AI-APK
-          path: extracted/**/app/build/outputs/apk/debug/app-debug.apk
+          path: NOVA-AI.apk
