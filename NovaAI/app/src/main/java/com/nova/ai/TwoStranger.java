@@ -457,7 +457,7 @@ public class TwoStranger {
         reply.reply("নতুন চ্যাট খুঁজছি...");
         new Thread(() -> {
             String r = svc.clickByText("Next", false);
-            if (!"ok".equals(r)) r = svc.clickExactText("Next");
+            if (!"ok".equals(r) && svc.clickExactText("Next")) r = "ok";
             NovaAccessibilityService.sleep(1200);
             if ("ok".equals(r)) {
                 // Site asks to tap Next again to confirm leaving.
