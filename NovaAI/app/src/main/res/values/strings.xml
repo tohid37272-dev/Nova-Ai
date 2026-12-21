@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NOVA AI</string>
+    <string name="widget_desc">Ask NOVA — tap orb to chat, mic to talk</string>
+    <string name="shortcut_voice">🎙 Voice</string>
+    <string name="shortcut_voice_long">NOVA Voice — কথা বলো</string>
+    <string name="shortcut_chat">💬 Chat</string>
+    <string name="shortcut_chat_long">NOVA Chat — লিখে বলো</string>
+    <string name="shortcut_vision">👁 Vision</string>
+    <string name="shortcut_vision_long">NOVA Vision — ছবি দেখো</string>
+    <string name="accessibility_label">NOVA AI — অ্যাপ কন্ট্রোল</string>
+    <string name="accessibility_desc">NOVA তোমার বলা অনুযায়ী অন্য অ্যাপের ভিতরে কাজ করবে: স্ক্রিন পড়া, লেখায় চাপ দেওয়া, লেখা, স্ক্রল করা। মেসেজ পাঠানো/টাকা/delete-এর আগে NOVA তোমার অনুমতি চাইবে। ব্যাংক অ্যাপ আর password-এর ঘরে NOVA কাজ করবে না।</string>
+</resources>

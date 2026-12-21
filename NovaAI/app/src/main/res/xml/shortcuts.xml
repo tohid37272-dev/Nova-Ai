@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="voice"
+        android:enabled="true"
+        android:icon="@drawable/nova_avatar"
+        android:shortcutShortLabel="@string/shortcut_voice"
+        android:shortcutLongLabel="@string/shortcut_voice_long">
+        <intent
+            android:action="com.nova.ai.action.VOICE"
+            android:targetPackage="com.nova.ai"
+            android:targetClass="com.nova.ai.MainActivity">
+            <extra android:name="nova_action" android:value="voice" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="chat"
+        android:enabled="true"
+        android:icon="@drawable/nova_avatar"
+        android:shortcutShortLabel="@string/shortcut_chat"
+        android:shortcutLongLabel="@string/shortcut_chat_long">
+        <intent
+            android:action="com.nova.ai.action.CHAT"
+            android:targetPackage="com.nova.ai"
+            android:targetClass="com.nova.ai.MainActivity">
+            <extra android:name="nova_action" android:value="chat" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="vision"
+        android:enabled="true"
+        android:icon="@drawable/nova_avatar"
+        android:shortcutShortLabel="@string/shortcut_vision"
+        android:shortcutLongLabel="@string/shortcut_vision_long">
+        <intent
+            android:action="com.nova.ai.action.VISION"
+            android:targetPackage="com.nova.ai"
+            android:targetClass="com.nova.ai.MainActivity">
+            <extra android:name="nova_action" android:value="vision" />
+        </intent>
+    </shortcut>
+</shortcuts>

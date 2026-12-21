@@ -1,0 +1,30 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.nova.ai'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.nova.ai"
+        minSdk 24
+        targetSdk 34
+        versionCode 17
+        versionName "4.1"
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    // No external libraries needed - plain Android only.
+}

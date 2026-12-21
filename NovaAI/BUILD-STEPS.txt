@@ -1,0 +1,66 @@
+NOVA AI FINAL v4.1 — GitHub Actions দিয়ে APK বানানো
+=======================================================
+Repo: tohid37272-dev/Nova-Ai
+
+1) Repo-র পুরনো সব .zip delete করো (v1/v2/v2.1 থাকলে মুছো)।
+2) NovaAI-FINAL-v4.1-source.zip repo-র root-এ upload করো।
+3) build.yml-এর পুরো লেখা .github/workflows/build.yml-তে বসাও
+   (আগেরটা থাকলে পুরো replace)।
+4) Actions ট্যাব → "Build NOVA AI APK" → Run workflow।
+   (Zip upload করলেও নিজে build শুরু হবে।)
+5) সবুজ হলে Artifacts থেকে NOVA-AI-APK ডাউনলোড → ভিতরে NOVA-AI.apk
+   Install করো (Unknown apps Allow)। আগের version-এর উপরেই বসবে,
+   Settings/key থেকে যাবে।
+6j) Two Stranger চ্যাট: Menu (☰) → 👋 Two Stranger চ্যাট → নিজের
+   নাম/পরিচয়/প্রথম লাইন বসিয়ে Save → অ্যাপ কন্ট্রোল চালু না
+   থাকলে চালু করো → "সাইট খোলো" (twostrangers.bd) → নিজে
+   Start chatting + 18+ confirm → "নাম জিজ্ঞেস করো" বললে NOVA
+   লিখে দেখাবে, "পাঠাও" বললেই পাঠাবে। মেসেজ এলে "মেসেজ পড়ো",
+   উত্তর সাজাতে "উত্তর সাজাও", নতুন মানুষ "নতুন চ্যাট",
+   থামাতে "থামো"। প্রতিটা মেসেজ তোমার অনুমতি ছাড়া যাবে না।
+6i) মেসেজ সহকারী: Menu (☰) → 💬 মেসেজ সহকারী → চালু করো →
+   Notification access Allow করো → অ্যাপ কন্ট্রোল (Accessibility)
+   চালু করো। তারপর মেসেজ এলেই NOVA পড়ে শোনাবে, "হ্যাঁ" বলে
+   উত্তরটা মুখে বলো, লিখে দেখালে "পাঠাও" বললেই পাঠাবে।
+6h) বড় কাজ: Menu (☰) → 🎯 বড় কাজ → লক্ষ্য লিখে "বড় কাজ শুরু করো",
+   বা মুখে বলো "বড় কাজ: আজকের খবর জেনে ব্রিফিং বানাও"। অবস্থা:
+   "কী করছো", থামাতে "থামো"। অ্যাপের ভিতরে কাজ লাগলে আগে
+   অ্যাপ কন্ট্রোল (Accessibility) চালু করো (নিচের 6f)।
+6g) ভয়েস একটানা: mic/Voice Call চালু করলে NOVA উত্তর দিয়ে আবার
+   শুনবে, তুমি "থামো" না বলা পর্যন্ত বন্ধ হবে না। বন্ধ করতে চাইলে
+   Settings-এ "একটানা শুনবে" toggle off করো।
+6f) অ্যাপ কন্ট্রোল (অন্য অ্যাপের ভিতরে কাজ) চালু করতে:
+   Menu (☰) → অ্যাপ কন্ট্রোল → "অ্যাপ কন্ট্রোল চালু করো" বাটন →
+   ফোনের Accessibility settings খুলবে → Installed apps →
+   NOVA AI → On → Allow। তারপর অন্য অ্যাপে গিয়ে বলো:
+   "Hey Nova, স্ক্রিনে কী আছে পড়ো" / "নিচে স্ক্রল করো" /
+   "YouTube খুলে গান search করো"। মেসেজ পাঠানোর আগে NOVA
+   অনুমতি চাইবে। ব্যাংক অ্যাপ/password-এ কাজ করবে না।
+6) অ্যাপে ⚙ Settings-এ Gemini key (aistudio.google.com ফ্রি) +
+   ElevenLabs key/Voice ID বসিয়ে Save, তারপর 3-step Test।
+   Key চ্যাটে পাঠাবে না।
+6b) অ্যাপের বাইরে "Hey Nova" চাইলে: ⚙ Settings → "🎙 Background
+   listening (Hey Nova)" toggle ON → চালু করো → Mic + Notification
+   permission Allow। উপরে "NOVA is listening" notification দেখা যাবে।
+   তারপর অন্য অ্যাপে গিয়ে "Hey Nova" বলো। বন্ধ করতে toggle off /
+   notification-এর Stop / "Sleep Nova"। ফোন background অ্যাপ মারলে
+   ফোনের Settings-এ NOVA AI: Autostart allow + Battery Unrestricted।
+6c) Floating bubble চাইলে: Settings-এ Floating bubble toggle ON →
+   "Display over other apps" Allow। Widget: home screen long-press →
+   Widgets → NOVA AI।
+6d) সব feature Menu-তে: Home-এর উপরে বামদিকে ☰ Menu button, বা বলো "মেনু"।
+   Home-এর chips আর message bar এখন Menu-র ভিতরে।
+6e) Voice Call: Menu → Voice Call, বা বলো "voice call"। Orb-এ চাপ
+   দিলে NOVA থেমে তুমি বলতে পারবে। Personality: Menu → Personality
+   বা বলো "শিক্ষক মোড"। Floating Orb: Settings → Floating →
+   Orb character (overlay permission লাগবে), চাপ দিলেই Voice Call।
+   অ্যাপের বাইরে এক নিঃশ্বাসে: "Hey Nova, YouTube খোলো"।
+   QR/Screenshot/Post Helper-এ Gemini key লাগবে।
+   নামাজের reminder: Menu → Prayer → toggle, বা Settings-এ toggle।
+   Notification reader: Menu → Notification → toggle ON →
+   Notification access পেজে NOVA AI Allow। শুধু কে পাঠালো বলবে।
+   Cleaner: Menu → Cleaner → photo/video permission Allow → scan।
+7) লাল error হলে উপরের লাল লাইনগুলোর screenshot Muse-কে পাঠাও।
+
+Termux বিকল্প: cp ~/storage/downloads/NovaAI-FINAL-v4.1-source.zip ~/ && cd ~ && unzip -o NovaAI-FINAL-v4.1-source.zip && cd ~/NovaAI && bash build-termux.sh
+মেমোরি কম হলে: YASMIN_HEAP=1536m bash build-termux.sh

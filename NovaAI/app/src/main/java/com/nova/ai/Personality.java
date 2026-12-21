@@ -1,0 +1,149 @@
+package com.nova.ai;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import java.util.Locale;
+
+/**
+ * v3.4: Personality modes with voice style.
+ * Friend / Boss / Care / Teacher — each mode changes the Gemini system
+ * prompt AND the voice pitch/speed, so NOVA really sounds different.
+ * Switch in Settings, in the Menu, or by voice: "বন্ধু মোড", "বস মোড",
+ * "কেয়ার মোড", "শিক্ষক মোড" (also English: "friend mode" etc.).
+ */
+public class Personality {
+
+    public static final String FRIEND = "friend";
+    public static final String BOSS = "boss";
+    public static final String CARE = "care";
+    public static final String TEACHER = "teacher";
+
+    public static String current(Context ctx) {
+        String m = ctx.getSharedPreferences(SettingsActivity.PREFS,
+                Context.MODE_PRIVATE)
+                .getString(SettingsActivity.KEY_PERSONALITY, FRIEND);
+        return isValid(m) ? m : FRIEND;
+    }
+
+    public static boolean isValid(String m) {
+        return FRIEND.equals(m) || BOSS.equals(m)
+                || CARE.equals(m) || TEACHER.equals(m);
+    }
+
+    public static void set(Context ctx, String mode) {
+        if (!isValid(mode)) return;
+        ctx.getSharedPreferences(SettingsActivity.PREFS, Context.MODE_PRIVATE)
+                .edit().putString(SettingsActivity.KEY_PERSONALITY, mode).apply();
+    }
+
+    public static String label(String mode) {
+        switch (mode) {
+            case BOSS: return "🕴 Boss";
+            case CARE: return "💗 Care";
+            case TEACHER: return "🎓 Teacher";
+            default: return "😊 Friend";
+        }
+    }
+
+    public static String describe(String mode) {
+        switch (mode) {
+            case BOSS:
+                return "FRIDAY-ধাঁচের সহকারী — ছোট, নিখুঁত উত্তর, তোমাকে \"Boss\" ডাকবে।";
+            case CARE:
+                return "যত্নশীল সঙ্গী — নরম গলায় খেয়াল রাখবে, উৎসাহ দেবে।";
+            case TEACHER:
+                return "শিক্ষক — ধীরে, সহজ করে বুঝিয়ে বলবে, উদাহরণ দেবে।";
+            default:
+                return "সেরা বন্ধু — উষ্ণ, মজার, আসল অনুভূতি নিয়ে কথা বলবে।";
+        }
+    }
+
+    /** System-prompt persona line for Gemini. */
+    public static String prompt(String mode) {
+        switch (mode) {
+            case BOSS:
+                return "Personality: FRIDAY-style assistant - short, precise, "
+                        + "no extras. Call the user Boss.";
+            case CARE:
+                return "Personality: a caring, gentle companion who pays "
+                        + "attention to the user's feelings and encourages them.";
+            case TEACHER:
+                return "Personality: a kind teacher. Explain things slowly "
+                        + "and simply, step by step, with a small example. "
+                        + "Ask a short check question when it helps learning.";
+            default:
+                return "Personality: the user's best friend - warm, fun, "
+                        + "with real feelings: happy, sad, joking.";
+        }
+    }
+
+    /** Voice pitch multiplier per mode (1.0 = normal). */
+    public static float pitchFactor(String mode) {
+        switch (mode) {
+            case BOSS: return 0.85f;
+            case CARE: return 1.12f;
+            case TEACHER: return 0.95f;
+            default: return 1.05f;
+        }
+    }
+
+    /** Speech speed multiplier per mode (1.0 = normal). */
+    public static float rateFactor(String mode) {
+        switch (mode) {
+            case BOSS: return 1.08f;
+            case CARE: return 0.92f;
+            case TEACHER: return 0.88f;
+            default: return 1.0f;
+        }
+    }
+
+    /**
+     * If the text is a personality-switch command, return the mode,
+     * else null. Handles Bengali + English, e.g. "বন্ধু মোড",
+     * "শিক্ষক মোড চালু করো", "teacher mode", "be my friend".
+     */
+    public static String parseCommand(String raw) {
+        if (raw == null) return null;
+        String c = raw.toLowerCase(Locale.ROOT);
+        boolean modeWord = c.contains("মোড") || c.contains("mode")
+                || c.contains("হয়ে যাও") || c.contains("হও");
+        if (!modeWord) return null;
+        if (c.contains("বন্ধু") || c.contains("friend")) return FRIEND;
+        if (c.contains("বস") || c.contains("boss")) return BOSS;
+        if (c.contains("কেয়ার") || c.contains("care")
+                || c.contains("যত্ন")) return CARE;
+        if (c.contains("শিক্ষক") || c.contains("teacher")
+                || c.contains("টিচার")) return TEACHER;
+        return null;
+    }
+
+    /** Spoken confirmation when the mode changes. */
+    public static String switchedText(String mode, String userName) {
+        String name = (userName == null || userName.isEmpty()) ? "" : " " + userName;
+        switch (mode) {
+            case BOSS:
+                return "ঠিক আছে, Boss। এখন থেকে ছোট আর নিখুঁত করে বলব।";
+            case CARE:
+                return "ঠিক আছে" + name + ", এখন থেকে যত্ন করে, নরম গলায় কথা বলব।";
+            case TEACHER:
+                return "ঠিক আছে" + name + ", এখন আমি তোমার শিক্ষক। "
+                        + "সবকিছু ধীরে ধীরে বুঝিয়ে বলব।";
+            default:
+                return "হয়ে গেল" + name + "! এখন আমি তোমার বন্ধু মোডে আছি।";
+        }
+    }
+
+    /** Effective pitch percent = user's slider x mode factor. */
+    public static int effectivePitch(Context ctx) {
+        SharedPreferences sp = ctx.getSharedPreferences(
+                SettingsActivity.PREFS, Context.MODE_PRIVATE);
+        int base = sp.getInt(SettingsActivity.KEY_PITCH, SettingsActivity.DEFAULT_PITCH);
+        return Math.max(50, Math.min(200,
+                Math.round(base * pitchFactor(current(ctx)))));
+    }
+
+    public static float effectiveRate(Context ctx) {
+        return rateFactor(current(ctx));
+    }
+}

@@ -1,0 +1,293 @@
+NOVA AI FINAL v4.1 — শুধু কাজের ফিচার (Md-এর নির্দেশ: কাজের জিনিসই add হবে, অন্য কিছু না)
+======================================
+v4.1 — 👋 Two Stranger চ্যাট (আলাদা Menu অপশন, Md: "two stranger
+.bd এ কথা বলার, আমার পরিচয় দিয়ে কথা বলবে, আগে নাম জিজ্ঞেস করবে"):
+- আসল সাইট twostrangers.bd (plural — যাচাই করা; একই নামের fake
+  app/site থেকে সাবধান, সাইটের নিজের কথা: কোনো app নেই)।
+- এটা assisted chat: NOVA নিজে নিজে কারো সাথে কথা বলবে না।
+  সাইট খুলে দেবে, Start chatting আর 18+/নিয়মের confirm তুমি
+  নিজে করবে। মেসেজ এলে পড়ে শোনাবে ("মেসেজ পড়ো")।
+- Menu → 👋 Two Stranger চ্যাট-এ নিজের নাম, পরিচয় আর প্রথম লাইন
+  (default: "হাই, আমি {নাম}। তোমার নাম কী?") নিজে লিখে Save।
+  Quick বাটন/voice: নাম জিজ্ঞেস করো, পরিচয় দাও, উত্তর সাজাও
+  (Gemini ভদ্র উত্তর সাজাবে), বিদায় বলো, নতুন চ্যাট (Next),
+  নিজের উত্তর মুখে/লিখে দেওয়া।
+- প্রতিটা মেসেজ NOVA চ্যাটের বাক্সে লিখে পড়ে শোনাবে — তুমি
+  "পাঠাও" বললে বা 📤 পাঠাও বাটনে চাপ দিলেই শুধু পাঠাবে।
+  "না" বললে পাঠাবে না, "থামো" বললে সব বন্ধ। Auto-chat নেই।
+- নিরাপত্তা: ফোন নম্বর/ইমেইল/লিংক/টাকার কথা থাকলে মেসেজ আটকে
+  দেবে। অপরিচিতকে নিজের নম্বর, ঠিকানা, Facebook/WhatsApp দিও
+  না; কেউ টাকা চাইলে প্রতারণা — সাইটে Report/Block করো।
+  ওপাশের মানুষ ছেলে না মেয়ে NOVA জানতে পারে না — নাম জিজ্ঞেস
+  করে পরিচিত হও, কথা চালাবে কিনা সিদ্ধান্ত তোমার।
+- মেসেজ পড়া/লেখার জন্য অ্যাপ কন্ট্রোল (Accessibility) লাগবে।
+  সাইট automation আটকালে browser-এ খোলা থাকবে, নিজে ব্যবহার
+  করতে পারবে। উত্তর সাজাতে Gemini key লাগবে (না থাকলে তৈরি
+  লাইন দেবে)।
+
+v4.0 — 💬 মেসেজ সহকারী (Md: "যে অ্যাপস মন চায় সে অ্যাপস এর মেসেজ
+পড়া, আমি উত্তর বলে সেটা লেখে দেও আর অনেক কিছু"):
+- WhatsApp/Messenger/Telegram/imo/Facebook/SMS (নিজে বেছে নেওয়া যায়,
+  অন্য মেসেজ অ্যাপও) মেসেজ এলেই NOVA পড়ে শোনাবে: "WhatsApp-এ রহিম
+  মেসেজ পাঠিয়েছে: ... উত্তর দেবে?" হ্যাঁ বলে উত্তরটা মুখে বললেই
+  NOVA ওই অ্যাপের chat-এ লিখে দেখাবে, তুমি "পাঠাও" বললেই পাঠাবে —
+  আগে কখনো পাঠাবে না। সরাসরি: "বলো আসছি", "ধন্যবাদ লিখো",
+  "সুন্দর করে লিখো ..." (Gemini সাজিয়ে দেবে)।
+- নতুন মেসেজ নিজে থেকে: "WhatsApp-এ রহিমকে লিখো আমি আসছি" —
+  খুলে, chat খুঁজে, লিখে, অনুমতি নিয়ে পাঠাবে।
+- আরো: "কোন কোন মেসেজ এসেছে বলো" (unread সারাংশ), "শেষ মেসেজটা
+  আবার পড়ো", "এই চ্যাটের মেসেজ পড়ো", "চ্যাটের সারাংশ বলো",
+  "মেসেজটা অনুবাদ করো", "পরে উত্তর দেব" (মনে করিয়ে দেবে),
+  Menu → 💬 মেসেজ সহকারীতে inbox (পড়ো/উত্তর দাও বাটন)।
+- নিয়ম নিজের মতো: কোন অ্যাপ পড়বে, পুরো মেসেজ না শুধু কে পাঠালো,
+  রাতে চুপ (১১টা–৭টা), কলে থাকলে পড়বে না। 😴 ব্যস্ত মোড
+  (auto-reply) বন্ধ থাকে — চালু করলেই শুধু তোমার লেখা উত্তরটা
+  নিজে থেকে যাবে, সতর্কবার্তাসহ।
+- নিরাপত্তা: OTP/ব্যাংক/bKash মেসেজ পড়বে না, সেভও করবে না (ঢেকে
+  রাখবে)। মেসেজ শুধু এই ফোনে থাকে, backup export-এ যায় না।
+  চালু করতে Notification access + অ্যাপ কন্ট্রোল (Accessibility)
+  লাগবে — Menu → 💬 মেসেজ সহকারী থেকে দুটোই চালু করা যায়।
+  কিছু অ্যাপ notification-এ পুরো মেসেজ দেখায় না, ততটুকুই পড়বে।
+
+v3.9 — 🎯 বড় কাজ (Big Task agent, Md: "ছোট কাজ না, বড় কাজ"):
+- একটা বড় লক্ষ্য দিলে Gemini সেটাকে সর্বোচ্চ ৩০ ধাপে ভেঙে নিজে
+  ধাপে ধাপে করে: web search, ওয়েবপেজ পড়া, লেখা/ভাবা, নোট সেভ,
+  file সেভ (Downloads/NOVA), নোট পড়া, Post Helper draft, অ্যাপ খোলা,
+  বাটনে চাপ, লেখা, স্ক্রল, স্ক্রিন পড়া, অপেক্ষা, তোমাকে প্রশ্ন,
+  অনুমতি চাওয়া, খরচ লেখা, reminder, ছবি বানানো, মুখে বলা।
+  প্রতিটা ধাপের ফল পরের ধাপে কাজে লাগে; ধাপ আটকালে নতুন করে
+  পরিকল্পনা করে (সর্বোচ্চ ২ বার)।
+- Menu → 🎯 বড় কাজ: লক্ষ্য লেখো/উদাহরণ বেছে নাও, পরিকল্পনা আর
+  live progress log দেখো, Pause/Resume/থামো, প্রশ্নের উত্তর দাও,
+  আগের বড় কাজের history + ফল দেখো।
+- মুখে: "বড় কাজ: ..." শুরু, "কী করছো" অবস্থা, "থামো" বাতিল।
+  কাজ চলার সময় notification-এ progress + Stop, অন্য অ্যাপে গেলেও
+  কাজ চলবে, মুখে ধাপের খবর বলবে।
+- উদাহরণ: "ভোলা ঘূর্ণিঝড় নিয়ে research করে নোট বানাও আর YouTube
+  title description tags তৈরি করো" / "আজকের খবর জেনে ব্রিফিং বানাও" /
+  "YouTube খুলে বাংলা গান search করে প্রথম ৩টা ভিডিওর নাম বলো" /
+  "আমার notes গুলো গুছিয়ে একটা summary file বানাও"।
+- নিরাপত্তা: পাঠানো/পোস্ট/Install/delete/টাকার আগে অনুমতি চাইবে;
+  ব্যাংক/bKash অ্যাপ আর password ঘরে কাজ করবে না। সীমা ৩০ ধাপ,
+  ১০ মিনিট; সব কাজ log-এ থাকে। Gemini key না থাকলে সাধারণ
+  research/খবর/নোটের কাজ নিজের বাঁধা পরিকল্পনায় করবে, লেখা দুর্বল হবে।
+- অ্যাপের ভিতরের ধাপের জন্য অ্যাপ কন্ট্রোল (Accessibility) চালু লাগবে।
+
+v3.8 — ভয়েস একটানা + অ্যাপ ব্যবহারের আরো power (Md-এর কথা মতো):
+- ভয়েস আর একবার বলে বন্ধ হবে না: উত্তরের পর NOVA নিজে আবার শুনবে,
+  চুপ থাকলেও/শুনতে না পেলেও চুপচাপ আবার শুনতে থাকবে — যতক্ষণ না
+  তুমি বলো "থামো" / "বন্ধ করো" / "কথা শেষ" / "bye nova", বা stop
+  বাটনে চাপ দাও। Listening, Voice Call, Hey Nova — সব জায়গায়।
+  Settings-এ "একটানা শুনবে (আমি না বলা পর্যন্ত)" toggle, default ON।
+  NOVA বলার সময় mic বন্ধ থাকে, বলা শেষ হলেই আবার শোনে; orb-এ
+  চাপ দিলে মাঝপথে থামিয়ে তুমি বলতে পারবে।
+- অ্যাপের বাইরে: command শেষে আবার "Hey Nova" শোনায় ফিরে যাবে।
+- যেকোনো অ্যাপ নাম বলে খোলা যাবে (বাংলা/English নাম মিলিয়ে খুঁজবে),
+  তারপর ভিতরে কাজ: স্ক্রিন পড়া, চাপ, লেখা, স্ক্রল।
+- নতুন recipe: "YouTube খুলে ... চালাও" (search + প্রথম ভিডিও play),
+  "Facebook-এ ... search করো", "Google-এ ... খোঁজো",
+  "Play Store-এ ... খোঁজো" (Install-এর আগে অনুমতি চাইবে),
+  "ছবি তোলো", "গ্যালারি খোলো", "সকাল ৭টায় অ্যালার্ম দাও",
+  "ক্যালকুলেটরে ৫+৩" (খুলে হিসাব বসাবে + উত্তর বলবে)।
+- "এই অ্যাপে কী কী আছে বলো" — স্ক্রিন দেখে Gemini বাংলায় বুঝিয়ে দেবে।
+- "কাজ করো: ..." — Gemini কাজটা ধাপে ধাপে ভেঙে নিজে করে দেবে
+  (অ্যাপ খোলা, চাপ, লেখা, স্ক্রল), ধাপের log Menu → অ্যাপ কন্ট্রোলে।
+  পাঠানো/Install/delete/টাকার বাটনের আগে অনুমতি চাইবে, "থামো"
+  বললেই থামবে। ব্যাংক অ্যাপ/password-এ আগের মতোই কাজ করবে না।
+- সীমা: অ্যাপের সাজানো বদলালে মাঝে মাঝে বাটন নাও পেতে পারে;
+  একটানা শুনলে battery একটু বেশি লাগবে।
+
+v3.7.1: শুধু build fix — Store.java-র একটা compile error ঠিক করা (design/feature একই)। v3.7 zip build হবে না, এটাই upload করো।
+Design: Md-এর red/black board — কালো cosmic background, জ্বলজ্বলে লাল
+planet/orb + orbit ring + light platform, "NOVA AI" (NOVA সাদা, AI লাল),
+"YOUR PERSONAL AI", Splash "Smarter • Faster • Always With You",
+Home orb + "Hello, I'm NOVA.", glass card AI CHAT / VOICE ASSISTANT /
+OPEN APPS / SMART COMMANDS, নিচে Home/Chat/জ্বলজ্বলে mic/Triggers/Settings,
+Listening বড় orb + waveform + "LISTENING... Speak now...",
+Chat লাল user bubble, orb avatar সহ dark NOVA bubble, timestamp।
+
+v3.7 নতুন power — অ্যাপ কন্ট্রোল (অন্য অ্যাপের ভিতরে ঢুকে কাজ):
+- Accessibility service দিয়ে NOVA এখন অন্য অ্যাপের স্ক্রিন পড়তে পারে,
+  লেখা দেখে বাটনে চাপ দিতে পারে, লেখার ঘরে লিখতে পারে, স্ক্রল,
+  পিছনে/হোমে যাওয়া, swipe/tap gesture — সব voice/chat command-এ।
+- Command: "স্ক্রিনে কী আছে পড়ো", "... লেখাটায় চাপ দাও", "লিখো ...",
+  "নিচে স্ক্রল করো", "পিছনে যাও", "হোমে যাও", "থামো" (কাজ থামাবে)।
+- Multi-step কাজ: "YouTube খুলে ... search করো" (খুলবে, Search-এ চাপ,
+  লিখবে, search করবে), "WhatsApp খুলে নাম কে লিখো ..." (chat খুলে
+  মেসেজ লিখবে), "সেটিংসে Wi-Fi খোলো"।
+- Menu → অ্যাপ কন্ট্রোল: চালু/বন্ধ অবস্থা, চালু করার নিয়ম, example
+  command, Test বাটন (স্ক্রিন পড়ো/স্ক্রল/পিছনে), শেষ কাজের log।
+  Settings-এও "অ্যাপের ভিতরে কাজ (Accessibility)" আছে।
+- চালু করতে ফোনের Settings → Accessibility → Installed apps →
+  NOVA AI → On করতে হবে (Menu-র বাটন সরাসরি ওই পেজে নিয়ে যাবে)।
+- নিরাপত্তা: মেসেজ পাঠানো/টাকা/delete/confirm বাটনে চাপ দেওয়ার আগে
+  NOVA অনুমতি চাইবে — হ্যাঁ না বললে করবে না। ব্যাংক/টাকার অ্যাপে আর
+  password-এর ঘরে NOVA কাজ করবে না, স্ক্রিনও পড়বে না।
+- সীমা: কিছু অ্যাপ accessibility আটকে দেয়; অ্যাপের সাজানো অনুযায়ী
+  মাঝে মাঝে ভুল জায়গায় চাপ পড়তে পারে (বলো: থামো); WhatsApp-এ নাম
+  হুবহু chat-এর নামের মতো বলতে হবে।
+
+v3.6 ঠিক করা (Md-এর report থেকে):
+- AI model: gemini-2.0-flash বন্ধ হয়ে গেছিল (404 error)। এখন default
+  gemini-2.5-flash; Settings-এ model box-এ চাপ দিলে লিস্ট আসবে
+  (2.5-flash / 2.5-flash-lite / 2.5-pro / 3.8-flash)। পুরনো মডেল সেভ
+  থাকলে নিজে বদলে যাবে, আর কোনো মডেল 404 দিলে NOVA নিজে পরের
+  মডেল দিয়ে আবার চেষ্টা করে যেটা কাজ করে সেটা সেভ করে রাখবে।
+- Voice চালু করলে Play Store আর খুলবে না: আগে বাইরের Google
+  recognizer খুলত, সেটাই Play Store-এ নিয়ে যেত। এখন voice অ্যাপের
+  ভিতরেই শোনে। শুধু মুখে "Play Store খোলো" বললেই Play Store খুলবে।
+- গলা এখন 👩 মেয়ে: ElevenLabs default Rachel (মেয়ে), গলার লিস্টে
+  মেয়ে গলা সবার উপরে "👩 মেয়ে" লেখা সহ, ছেলে চাইলে "👨 ছেলে" বাছো।
+  ফোনের গলাতেও মেয়ে voice + বেশি pitch (default 125%)।
+
+ফিচার:
+1. Gemini brain — Settings-এ নিজের Gemini key, personality Friend/Boss/Care, model বদলানো যায়।
+2. ElevenLabs voice — key + Voice ID বসালে সেই গলা, না হলে ফোনের voice; pitch, voice list, 3-step Test।
+3. Voice assistant — mic/Listening, conversation mode, "Hey Nova"/"Sleep Nova" command।
+3b. Background listening (v3.1, নতুন) — Settings-এ "Background listening (Hey Nova)"
+   toggle on করলে অ্যাপের বাইরে থাকলেও "Hey Nova" / "হেই নোভা" বললেই NOVA
+   vibrate+beep করে জেগে Listening খুলবে, command শেষে আবার বাইরে শুনতে থাকবে।
+   "Sleep Nova" / "ঘুমাও" বললে, notification-এর Stop চাপলে, বা toggle off
+   করলে বন্ধ। ফোন restart হলেও on থাকলে আবার চালু হওয়ার চেষ্টা করবে
+   (Android বাধা দিলে একটা notification আসবে, tap করলেই চালু)।
+4. Open apps — YouTube/Facebook/WhatsApp/Gmail/Maps/Play Store/Camera/Settings + নাম বলে যেকোনো অ্যাপ।
+5. Triggers/Smart commands — এক চাপে অ্যাপ, Torch, Dialer, Alarm, সময়, ব্যাটারি।
+6. Memory — "মনে রাখো ...", "কি মনে আছে", "ভুলে যাও ..."; Gemini উত্তরে ব্যবহার করে।
+7. Chat history — ফোনে সেভ, অ্যাপ খুললে ফিরে আসে।
+8. Notes — "নোট লেখো ..." + Notes স্ক্রিন।
+9. Tasks — "কাজ যোগ করো ...", "কাজের লিস্ট" + Tasks স্ক্রিন।
+10. Reminders — "মনে করিয়ে দিও ১০ মিনিট পরে / রাত ৯টায় / কালকে সকাল ৯টা", notification, restart-এও চালু।
+11. Daily briefing — Home কার্ড (তারিখ, সময়, ব্যাটারি, বাকি কাজ, পরের reminder) + suggestion chips।
+12. Camera vision — ক্যামেরা/গ্যালারি ছবি Gemini দেখে বাংলায় বলবে।
+13. Web search — "খুঁজো ..." Google; "খুঁজে উত্তর দাও ..." Gemini উত্তর।
+14. Translate — "অনুবাদ করো ..." বাংলা/English।
+15. Calculator / Timer / Stopwatch — চ্যাটে + Tools স্ক্রিনে।
+16. Phone actions — টর্চ, কল ডায়ালার, SMS/ইমেইল compose, Maps navigation, গান, ভলিউম, ব্রাইটনেস (অ্যাপে), Wi-Fi/Bluetooth Settings, সময়/তারিখ/ব্যাটারি, অ্যালার্ম।
+17. Export/Import JSON backup — API key backup-এ থাকে না।
+18. Clear data — history বা সব data মোছা (key থাকে)।
+
+v3.2-তে নতুন (সবই কাজের, decorative/gimmick কিছু নেই, fake button নেই):
+19. Floating bubble — অন্য অ্যাপের উপরে লাল N bubble, tap-এ Voice/Chat/Vision,
+    long-press-এ hide। চালু: Settings toggle + "Display over other apps" Allow।
+20. Home-screen widget — orb tap-এ Chat, mic tap-এ Voice। Home screen-এ
+    long-press → Widgets → NOVA AI বসাও।
+21. Share to NOVA — অন্য অ্যাপ থেকে লেখা/ছবি Share → NOVA AI, Gemini বুঝিয়ে দেবে।
+22. ছবি বানানো — "ছবি বানাও ..." Gemini image model, ছবি chat-এ + gallery-তে
+    (Pictures/NOVA) save। Key-তে image model access না থাকলে পরিষ্কার error বলবে।
+23. File/document পড়া — txt/md/csv/json, docx/xlsx লেখা, PDF-এর প্রথম page
+    ছবি হিসেবে vision; পরে "ওই ফাইল নিয়ে ..." প্রশ্ন করা যাবে।
+24. আবহাওয়া — "আবহাওয়া" / "ঢাকার আবহাওয়া" Open-Meteo (key লাগে না);
+    location Allow করলে নিজের এলাকা, না হলে Dhaka।
+25. Routines — প্রতিদিন নির্দিষ্ট সময়ে briefing / কথা বলা / অ্যাপ খোলা /
+    reminder; Hub-এর Routines স্ক্রিন বা চ্যাটে "প্রতিদিন সকাল ৭টায় ব্রিফিং দাও"।
+26. Clipboard helper — "কপি করা লেখা পড়ো/ব্যাখ্যা করো/অনুবাদ করো/সারাংশ দাও"
+    (Android নিয়মে শুধু অ্যাপ সামনে থাকলেই clipboard পড়া যায়)।
+27. Voice typing — chat mic-এ বললে লেখা chat box-এ বসবে; read-aloud
+    on/off Settings-এ বা "পড়ে শোনাও বন্ধ/চালু করো" বলে।
+28. App shortcuts — icon long-press: Voice / Chat / Vision।
+
+v3.4-তে নতুন — ৮টা কাজের feature + Menu (Md বলেছে: মেনুতে add করবে):
+Home-এ ☰ Menu chip + প্রতিটা feature-এর chip, আর Menu grid screen-এ
+উপরে লাল NEW লেখা ৮টা নতুন, নিচে আগের AI Chat/Voice/Vision/Memory/
+Notes/Tasks/Reminders/Routines/Tools/History/Settings — সব tap করলেই
+খোলে, voice command-ও আছে। শুধু কাজের জিনিস, decorative কিছু নেই।
+29. QR Scan — Menu/chip/"qr পড়ো": ক্যামেরা/গ্যালারি ছবি থেকে Gemini
+    vision দিয়ে QR content পড়ে, link হলে "Link খোলো", লেখা হলে Copy।
+    Photo-based scan, live camera scan না; QR না পেলে পরিষ্কার বলবে।
+30. খরচের হিসাব — "খরচ ৫০০ বাজার" / "আজ ২০০ টাকা খরচ" (বাংলা সংখ্যাও)
+    category সহ সেভ, "এই মাসের খরচ" বললে আজ + মাসের মোট + খাত
+    অনুযায়ী হিসাব। Menu screen-এ add/list/delete। Export-এও থাকে।
+31. Post Helper — Menu-তে বিষয় লিখে YouTube/Facebook বাছলে Gemini
+    ৩টা title, description, tags, hashtags, pinned comment বানায়,
+    প্রতিটার আলাদা Copy বাটন, draft সেভ/list/delete। চ্যাটে
+    "title বানাও ..." বললেও হবে। Channel-এর কাজে সরাসরি লাগবে।
+32. Screenshot বোঝা — Menu/chip/"screenshot বোঝাও"-তে screenshot
+    বাছলে লেখা (OCR) + বাংলায় ব্যাখ্যা। অন্য অ্যাপ থেকে Share করলেও হবে।
+33. নামাজের সময় — ফোনেই solar হিসাব (MWL, internet/key লাগে না),
+    location Allow থাকলে নিজের জায়গা, না হলে ঢাকা। ৫ ওয়াক্ত +
+    সূর্যোদয়, পরের ওয়াক্ত highlight + বাকি সময়। Menu/Settings toggle-এ
+    ওয়াক্তের ১০ মিনিট আগে reminder, restart-এও চালু থাকে।
+34. English শেখা — ৬০ শব্দের built-in list, প্রতিদিনের শব্দ + বাংলা
+    মানে + উদাহরণ, 🔊 উচ্চারণ (TTS), ৪-option quiz, শেখা দিন/streak/
+    quiz score progress। "আজকের শব্দ" / "english quiz" বললেও হবে।
+35. Phone Cleaner — বড় media file (20MB+, top 30) আর duplicate ছবি
+    (size + MD5 hash মিলিয়ে) খুঁজে list দেবে, চাপ দিলে file খুলবে।
+    NOVA কখনো delete করে না — delete তুমি নিজে করবে।
+36. Notification Reader — Menu/Settings toggle + system Notification
+    access permission। কল/SMS/WhatsApp/Messenger notification এলে
+    শুধু কে পাঠালো মুখে বলবে; মেসেজের লেখা পড়বে না, সেভও করবে না।
+    Toggle off করলেই সঙ্গে সঙ্গে বন্ধ।
+
+v3.4-তে নতুন — ডিজাইন আগেরটাই (red/black board, একই screen/Menu),
+শুধু কাজের ক্ষমতা বেড়েছে:
+37. Voice Call (full-screen কথা) — Menu/Home chip/"voice call" বললে
+    বড় লাল planet orb + waveform + live লেখা (তুমি যা বললে, NOVA যা
+    বলল) নিয়ে hands-free কথা: শুনবে → Gemini → বলবে → আবার শুনবে।
+    NOVA বলার সময় orb-এ চাপ দিলে থেমে তুমি বলতে পারবে। বাটন:
+    Camera, Mic বন্ধ/চালু, Chat, ব্রিফিং শোনাও, কথা শেষ।
+    খুললেই সময় অনুযায়ী শুভেচ্ছা ("সুপ্রভাত Md...") + বাকি কাজ।
+38. Floating Orb character — Settings-এ Floating: Off / Bubble /
+    Orb character। Orb বড় লাল planet হয়ে অন্য অ্যাপ/home screen-এর
+    উপরে ভাসবে, টেনে সরানো যায়, চাপ দিলেই Voice Call, লম্বা চাপ
+    দিলে Menu panel (Voice Call/Chat/Camera/এই স্ক্রিন বোঝাও/Menu/লুকাও)।
+39. Personality মোড — Friend / Boss / Care / Teacher। উত্তর আর গলার
+    pitch/speed দুটোই বদলায়। Menu → Personality, Settings, বা মুখে:
+    "বন্ধু মোড" / "বস মোড" / "কেয়ার মোড" / "শিক্ষক মোড"।
+40. এক নিঃশ্বাসে wake + command — অ্যাপের বাইরে "Hey Nova, YouTube
+    খোলো" বললেই সরাসরি YouTube খুলবে, দ্বিতীয়বার বলতে হবে না।
+    শুধু "Hey Nova" বললে আগের মতো Listening খুলবে।
+41. Notification quick action — "NOVA is listening" আর floating
+    notification-এ 🎙 Voice / 💬 Chat / 📷 Camera বাটন।
+42. এই স্ক্রিন বোঝাও — floating panel/Menu/"এই স্ক্রিন বোঝাও" বললে
+    screenshot বেছে দিলে লেখা পড়ে বাংলায় বুঝিয়ে দেবে। সত্যি কথা:
+    Android চুপিচুপি স্ক্রিনের ছবি তুলতে দেয় না, তাই screenshot
+    তোমাকেই নিয়ে বেছে/share করতে হবে — NOVA নিজে স্ক্রিন দেখে না।
+
+সীমা (সত্যি কথা):
+- QR photo-based (Gemini vision) — ছবি ঝাপসা হলে পড়তে নাও পারতে পারে;
+  live camera scan নেই। Gemini key লাগবে।
+- Screenshot/Post Helper-এ Gemini key লাগবে।
+- নামাজ: আসর shadow factor 1 অনুযায়ী; হানাফি তালিকায় আসর কিছুটা
+  পরে হতে পারে। Location না দিলে ঢাকার হিসাব।
+- Cleaner: Android scoped storage-এ শুধু photo/video/audio দেখা যায়,
+  সব folder না। NOVA delete করে না, শুধু খুঁজে দেয়।
+- Notification reader: শুধু কে পাঠালো বলে, মেসেজ পড়ে না; system
+  Notification access permission লাগবে।
+- Server brain নেই; বুদ্ধি নিজের Gemini key দিয়ে, data ফোনেই।
+- Background listening-এর সীমা: উপরে "NOVA is listening" notification সবসময়
+  দেখা যাবে আর mic-এর সবুজ dot জ্বলবে (Android-এর নিয়ম, লুকানো যায় না);
+  battery একটু বেশি লাগবে। Wake শোনা ফোনের speech recognizer দিয়ে হয়,
+  তাই নির্ভুলতা ফোনের উপর নির্ভর করে — শুধু "Nova" বললে মাঝে মাঝে ভুলে
+  জেগে উঠতে পারে, "Hey Nova" বলাই ভালো। কিছু ফোন background অ্যাপ মেরে
+  ফেলে: ফোনের Settings-এ NOVA AI-এর জন্য Autostart allow + Battery
+  "Unrestricted / No restrictions" করে দিলে ভালো চলবে। Android 14-এ
+  wake-এর সময় অ্যাপ সামনে না এলে notification-এ tap করলেই Listening খুলবে
+  (চাইলে ফোনের Settings থেকে NOVA AI-এর "Full-screen notifications" allow
+  করে দাও)। স্ক্রিন lock থাকলে আগে unlock করতে হতে পারে।
+- Floating bubble-এর জন্য overlay permission লাগবে; কিছু ফোনে background
+  service মেরে ফেললে bubble হারাতে পারে (Battery Unrestricted করে দাও)।
+- ছবি বানানো Gemini key-এর image model access-এর উপর নির্ভর করে।
+- PDF শুধু প্রথম page vision দিয়ে পড়ে, পুরো PDF-এর লেখা নয়।
+- Clipboard শুধু অ্যাপ সামনে (foreground) থাকলেই পড়া যায়।
+- WhatsApp auto-reply / অন্য অ্যাপের ভিতরে নিজে কাজ করা নেই।
+- API key শুধু অ্যাপের Settings-এ; চ্যাটে/ভিডিওতে কখনো না। Key সহ অ্যাপ কাউকে দিও না।
+- Reminder exact সময়ে "Alarms & reminders" permission লাগতে পারে।
+- Ready APK নেই: GitHub Actions দিয়ে build করবে (BUILD-STEPS.txt)।
+  Source statically validated; এখানে compile হয়নি (JDK/SDK নেই)।
+
+
+v3.6 fix (2026-12-20): GitHub Actions প্রথম compile-এর ২টা error ঠিক করা —
+FeaturesActivity lambda-তে loop variable capture, PrayerReceiver-এ
+Intent.FLAG_ACTIVITY_CLEAR_TOP। build.yml-ও ঠিক করা (SDK license step)।
+Design/feature অপরিবর্তিত।
+
+v3.6 Home সাজানো (Md-এর নির্দেশ 2026-12-20):
+- Home থেকে suggestion/feature chips (ব্রিফিং, মনে রাখো, Memory, Notes,
+  Tasks ইত্যাদি) আর নিচের "Type a message..." bar সরানো হয়েছে।
+- উপরের ডানদিকের ⚙ Settings gear সরানো হয়েছে (Settings নিচের nav-এ আছে)।
+- "NOVA AI" logo/title এখন উপরে ডানদিকে, বামদিকে ☰ Menu button।
+- সরানো সব জিনিস Menu-র ভিতরে: উপরে message লেখার bar, তারপর
+  ব্রিফিং/মনে রাখো/ছবি দেখো/Memory/Notes/Tasks/Reminders/Tools/History/
+  আবহাওয়া/ছবি বানাও/ফাইল পড়ো — সব আগের মতোই কাজ করে, কিছু হারায়নি।
+- Home-এ থাকে: লাল planet, Hello I'm NOVA, briefing card, AI CHAT /
+  VOICE ASSISTANT / OPEN APPS / SMART COMMANDS, নিচের nav।
