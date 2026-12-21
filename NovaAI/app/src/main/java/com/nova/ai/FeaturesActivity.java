@@ -703,6 +703,46 @@ public class FeaturesActivity extends Activity {
         dndRow.addView(brightUp);
         box.addView(dndRow);
 
+        // ---------- v4.4 গান/YouTube + প্রতিদিনের power ----------
+        box.addView(label("🎵 গান / YouTube + লিস্ট / timer (v4.4)",
+                16, 0xFFFF5A6A, true));
+        TextView v44Status = label(
+                (access ? "✅" : "⛔") + " YouTube auto-play"
+                        + (access
+                                ? " চালু — গানের নাম বললেই প্রথম "
+                                        + "ভিডিও নিজে চালিয়ে দেবে"
+                                : " বন্ধ — search খুলবে, প্রথম "
+                                        + "ভিডিওতে তোমাকে চাপ দিতে হবে। "
+                                        + "চালু করতে উপরে অ্যাপ কন্ট্রোল "
+                                        + "Allow করো")
+                        + "\n• youtube open করে গান নাম তুমি ছাড়া "
+                        + "শূন্য শূন্য লাগে চালাও — নাম ধরে চালাবে"
+                        + "\n• গান চালাও — নাম জিজ্ঞেস করবে, তারপর "
+                        + "বললেই চালাবে (paused গান থাকলে সেটাই "
+                        + "আবার চালাবে)"
+                        + "\n• ইউটিউব থেকে গান চালাও / ভিডিও চালাও "
+                        + "— নাম জিজ্ঞেস করে চালাবে"
+                        + "\n• লিস্টে যোগ করো চাল / লিস্ট পড়ো / "
+                        + "প্রথমটা শেষ / লিস্ট থেকে চাল মুছে দাও"
+                        + "\n• নোটগুলো পড়ো / কাজের তালিকা পড়ো / "
+                        + "reminder কী কী আছে বলো"
+                        + "\n• ৫ মিনিটের timer দাও / timer বন্ধ করো "
+                        + "/ alarm বন্ধ করো / আরো ১০ মিনিট ঘুমাই"
+                        + "\n• আজকের খবর বলো — খবর খুঁজে শোনাবে"
+                        + "\n• ঢাকায় যাওয়ার রাস্তা দেখাও — Maps "
+                        + "চালু হবে"
+                        + "\n• লম্বা কাজ একসাথে বললে (করে...তারপর...) "
+                        + "নিজে ধাপে ধাপে করবে",
+                14, Color.WHITE, false);
+        v44Status.setBackgroundResource(R.drawable.glass_card);
+        v44Status.setPadding(dp(16), dp(16), dp(16), dp(16));
+        LinearLayout.LayoutParams v44Lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        v44Lp.setMargins(0, dp(8), 0, dp(8));
+        v44Status.setLayoutParams(v44Lp);
+        box.addView(v44Status);
+
         TextView cmds = label("🎙 মুখে যা যা বলতে পারো:\n"
                 + "• Hey Nova — NOVA বলবে \"বলো\", তারপর command দাও\n"
                 + "• টর্চ জ্বালাও / টর্চ বন্ধ করো\n"

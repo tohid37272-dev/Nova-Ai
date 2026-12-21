@@ -669,6 +669,8 @@ public class MainActivity extends Activity {
             MessageAssistant.cancelPending();
             TwoStranger.stopSession();
             PhoneControl.cancelPending();
+            MusicControl.cancelPending();
+            PowerCommands.cancelPending();
             reply("ঠিক আছে, থামলাম। আবার কথা বলতে mic-এ চাপ দাও, "
                     + "বা বাইরে থাকলে বলো: Hey Nova");
             return;
@@ -679,6 +681,12 @@ public class MainActivity extends Activity {
         // v3.7: App Control — work inside other apps (Accessibility)
         // (pending confirmations/dictation are checked inside first)
         if (AppControl.handle(this, raw, this::reply)) return;
+
+        // v4.4: smart music/YouTube intent + everyday power
+        // (lists, timer, news, navigation, read-aloud). Before
+        // the old youtube/music fallbacks that dropped titles.
+        if (MusicControl.handle(this, raw, this::reply)) return;
+        if (PowerCommands.handle(this, raw, this::reply)) return;
 
         // v4.3: call/SMS/notifications/DND/brightness (shared with
         // Voice Call + background Hey Nova, which opens this screen)
@@ -760,6 +768,9 @@ public class MainActivity extends Activity {
             reply("আমার নাম NOVA — তোমার Personal AI।");
         } else if (containsAny(cmd, "হ্যালো", "হেলো", "hello", "আসসালামু") || cmd.equals("hi") || cmd.startsWith("hi ")) {
             reply("Hello! I'm NOVA. How can I help you today?");
+        } else if (PowerCommands.handleComplex(this, raw,
+                this::reply)) {
+            // v4.4: multi-step speech -> big-task planner
         } else {
             askAi(raw);
         }
@@ -872,7 +883,7 @@ public class MainActivity extends Activity {
         }
 
         // --- Daily briefing ---
-        if (containsAny(cmd, "ব্রিফিং", "briefing", "আজকের খবর")) {
+        if (containsAny(cmd, "ব্রিফিং", "briefing")) {
             reply(briefingText());
             return true;
         }

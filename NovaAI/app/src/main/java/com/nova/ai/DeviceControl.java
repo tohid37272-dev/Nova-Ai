@@ -5,6 +5,7 @@ import android.content.Context;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
 import android.media.AudioManager;
+import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
@@ -189,6 +190,48 @@ public class DeviceControl {
         } catch (Exception e) {
             return "গান কন্ট্রোল করতে পারলাম না। Menu → Hands-free থেকে "
                     + "Notification access Allow করে আবার বলো।";
+        }
+    }
+
+    /**
+     * v4.4: plain "গান চালাও" with a paused session resumes it and
+     * says what resumed (metadata title when available). Returns
+     * null when there is nothing resumable — caller then asks
+     * "কোন গান চালাব?" instead of dead-ending.
+     */
+    public static String resumeIfPaused(Context ctx) {
+        MediaController controller = activeController(ctx);
+        if (controller == null) return null;
+        try {
+            PlaybackState st = controller.getPlaybackState();
+            int state = st == null ? PlaybackState.STATE_NONE
+                    : st.getState();
+            String title = "";
+            MediaMetadata md = controller.getMetadata();
+            if (md != null) {
+                CharSequence t = md.getText(
+                        MediaMetadata.METADATA_KEY_TITLE);
+                if (t != null) title = t.toString().trim();
+            }
+            String app = appLabel(ctx, controller.getPackageName());
+            if (state == PlaybackState.STATE_PLAYING) {
+                return "🎵 গান তো চলছেই"
+                        + (title.isEmpty() ? "" : ": \"" + title + "\"")
+                        + (app.isEmpty() ? "।" : " (" + app + ")।")
+                        + " অন্য গান চাইলে নাম বলে বলো: "
+                        + "ইউটিউবে ... চালাও";
+            }
+            if (state == PlaybackState.STATE_PAUSED
+                    || state == PlaybackState.STATE_STOPPED
+                    || state == PlaybackState.STATE_BUFFERING) {
+                controller.getTransportControls().play();
+                return "▶ গান আবার চালিয়ে দিলাম"
+                        + (title.isEmpty() ? "" : ": \"" + title + "\"")
+                        + (app.isEmpty() ? "।" : " (" + app + ")।");
+            }
+            return null;
+        } catch (Exception e) {
+            return null;
         }
     }
 

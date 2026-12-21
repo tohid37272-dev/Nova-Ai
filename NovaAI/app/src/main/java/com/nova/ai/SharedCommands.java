@@ -105,11 +105,14 @@ public class SharedCommands {
         String cmd = raw.toLowerCase(Locale.ROOT).trim();
 
         if (handlePhone(ctx, raw, reply)) return true;
+        // v4.4: smart music/YouTube + lists/timer/news/navigation
+        if (MusicControl.handle(ctx, raw, reply)) return true;
+        if (PowerCommands.handle(ctx, raw, reply)) return true;
         if (DeviceControl.handle(ctx, raw, reply)) return true;
         if (handleRate(ctx, raw, reply)) return true;
 
         // --- briefing / time / date / battery ---
-        if (any(cmd, "ব্রিফিং", "briefing", "আজকের খবর")) {
+        if (any(cmd, "ব্রিফিং", "briefing")) {
             reply.reply(briefingText(ctx));
             return true;
         }
@@ -263,6 +266,9 @@ public class SharedCommands {
             weather(ctx, cmd, reply);
             return true;
         }
+        // v4.4: unmatched multi-step speech -> big-task planner,
+        // not plain Gemini chat. Simple questions fall through.
+        if (PowerCommands.handleComplex(ctx, raw, reply)) return true;
         return false;
     }
 

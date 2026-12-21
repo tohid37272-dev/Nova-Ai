@@ -29,6 +29,7 @@ public class Store {
     public static final String POST_DRAFTS = "post_drafts";
     public static final String BIG_TASKS = "big_tasks"; // v3.9
     public static final String MESSAGES = "messages"; // v4.0 inbox (never exported)
+    public static final String LISTS = "voice_lists"; // v4.4 shopping-style list
 
     private static SharedPreferences prefs(Context ctx) {
         return ctx.getSharedPreferences(DATA_PREFS, Context.MODE_PRIVATE);
@@ -179,6 +180,7 @@ public class Store {
             root.put(EXPENSES, list(ctx, EXPENSES));
             root.put(POST_DRAFTS, list(ctx, POST_DRAFTS));
             root.put(BIG_TASKS, list(ctx, BIG_TASKS));
+            root.put(LISTS, list(ctx, LISTS));
             SharedPreferences sp = ctx.getSharedPreferences(SettingsActivity.PREFS, Context.MODE_PRIVATE);
             JSONObject settings = new JSONObject();
             settings.put(SettingsActivity.KEY_USER_NAME, sp.getString(SettingsActivity.KEY_USER_NAME, ""));
@@ -206,7 +208,7 @@ public class Store {
     public static boolean importJson(Context ctx, String json) {
         try {
             JSONObject root = new JSONObject(json);
-            String[] keys = {MEMORIES, NOTES, TASKS, REMINDERS, CHAT, ROUTINES, EXPENSES, POST_DRAFTS, BIG_TASKS};
+            String[] keys = {MEMORIES, NOTES, TASKS, REMINDERS, CHAT, ROUTINES, EXPENSES, POST_DRAFTS, BIG_TASKS, LISTS};
             for (String k : keys) {
                 JSONArray arr = root.optJSONArray(k);
                 if (arr != null) save(ctx, k, arr);

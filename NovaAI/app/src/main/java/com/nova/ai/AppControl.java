@@ -91,6 +91,13 @@ public class AppControl {
         // "পাঠাও" confirmation) wins over everything else ---
         if (MessageAssistant.handlePending(ctx, raw, reply)) return true;
 
+        // --- v4.4: song-title capture + delete confirmation ---
+        // After dictation pendings, so a dictated message is never
+        // eaten as a song title or a delete answer.
+        if (MusicControl.handlePending(ctx, raw, reply)) return true;
+        if (PowerCommands.hasPendingDelete()
+                && PowerCommands.handle(ctx, raw, reply)) return true;
+
         // --- v3.9: Big Task agent ("বড় কাজ: ...") ---
         // v4.2: negation first — "করো না" must never mean yes.
         if (BigTaskEngine.isWaitingConfirm()
@@ -183,6 +190,8 @@ public class AppControl {
             NovaAccessibilityService.cancelTask();
             BigTaskEngine.cancel();
             PhoneControl.cancelPending();
+            MusicControl.cancelPending();
+            PowerCommands.cancelPending();
             reply.reply("থামিয়ে দিলাম।");
             return true;
         }
@@ -192,6 +201,15 @@ public class AppControl {
 
         // --- v4.0: Message Assistant commands ---
         if (MessageAssistant.handleCommand(ctx, raw, reply)) return true;
+
+        // --- v4.4: music/YouTube play + power commands are owned
+        // by MusicControl/PowerCommands (Main + Voice Call route
+        // there next). Defer so open-any-app cannot swallow the
+        // song title ("youtube open করে গান নাম X চালাও").
+        if (MusicControl.isMusicIntent(raw)
+                || PowerCommands.isPowerIntent(raw)) {
+            return false;
+        }
 
         boolean looksLikeControl =
                 any(cmd, "স্ক্রিনে কী", "স্ক্রিনে কি", "স্ক্রিন পড়ো", "স্ক্রিন পড়ো",

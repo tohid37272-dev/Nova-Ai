@@ -537,6 +537,8 @@ public class VoiceConversationActivity extends Activity
             MessageAssistant.cancelPending();
             TwoStranger.stopSession();
             PhoneControl.cancelPending();
+            MusicControl.cancelPending();
+            PowerCommands.cancelPending();
             endCall(true);
             return;
         }
