@@ -668,6 +668,7 @@ public class MainActivity extends Activity {
             BigTaskEngine.cancel();
             MessageAssistant.cancelPending();
             TwoStranger.stopSession();
+            PhoneControl.cancelPending();
             reply("ঠিক আছে, থামলাম। আবার কথা বলতে mic-এ চাপ দাও, "
                     + "বা বাইরে থাকলে বলো: Hey Nova");
             return;
@@ -678,6 +679,10 @@ public class MainActivity extends Activity {
         // v3.7: App Control — work inside other apps (Accessibility)
         // (pending confirmations/dictation are checked inside first)
         if (AppControl.handle(this, raw, this::reply)) return;
+
+        // v4.3: call/SMS/notifications/DND/brightness (shared with
+        // Voice Call + background Hey Nova, which opens this screen)
+        if (SharedCommands.handlePhone(this, raw, this::reply)) return;
 
         // v4.2: repeat last reply / speech rate
         if (containsAny(cmd, "আবার বলো", "আবার শোনাও", "repeat",

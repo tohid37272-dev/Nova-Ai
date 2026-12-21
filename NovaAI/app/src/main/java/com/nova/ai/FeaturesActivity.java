@@ -71,6 +71,16 @@ public class FeaturesActivity extends Activity {
     }
 
     @Override
+    public void onRequestPermissionsResult(int requestCode,
+                                           String[] permissions,
+                                           int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions,
+                grantResults);
+        // v4.3: refresh permission status after Allow/deny.
+        if ("handsfree".equals(screen)) build();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         // Back from phone Accessibility settings: refresh on/off status.
@@ -469,7 +479,7 @@ public class FeaturesActivity extends Activity {
 
         if (!notif) {
             Button notifBtn = glassBtn(
-                    "🔔 Notification access Allow করো (গান কন্ট্রোলের জন্য)");
+                    "🔔 Notification access Allow করো (গান + notification + কল জানানো)");
             notifBtn.setOnClickListener(v -> {
                 try {
                     startActivity(new Intent(
@@ -566,6 +576,133 @@ public class FeaturesActivity extends Activity {
         box.addView(lockRow);
         box.addView(result);
 
+        // ---------- v4.3 কল / SMS / notification / DND / brightness ----------
+        box.addView(label("📞 কল / 📩 SMS / 🔔 notification (v4.3)",
+                16, 0xFFFF5A6A, true));
+        boolean contacts = PhoneControl.hasPerm(this,
+                Manifest.permission.READ_CONTACTS);
+        boolean callPerm = PhoneControl.hasPerm(this,
+                Manifest.permission.CALL_PHONE);
+        boolean answerPerm = PhoneControl.hasPerm(this,
+                Manifest.permission.ANSWER_PHONE_CALLS);
+        boolean sendSms = PhoneControl.hasPerm(this,
+                Manifest.permission.SEND_SMS);
+        boolean readSms = PhoneControl.hasPerm(this,
+                Manifest.permission.READ_SMS);
+        boolean dndAcc = PhoneControl.dndAccess(this);
+        boolean brightAcc = PhoneControl.canWriteSettings(this);
+        TextView phoneStatus = label(
+                (contacts ? "✅" : "⛔") + " Contacts — নাম বলে কল/SMS\n"
+                        + (callPerm ? "✅" : "⛔") + " সরাসরি কল"
+                        + (callPerm ? "" : " (না থাকলে dialer খুলবে)") + "\n"
+                        + (answerPerm ? "✅" : "⛔")
+                        + " মুখে কল ধরা/কাটা\n"
+                        + (sendSms ? "✅" : "⛔") + " SMS পাঠানো   "
+                        + (readSms ? "✅" : "⛔") + " SMS পড়া\n"
+                        + (notif ? "✅" : "⛔")
+                        + " Notification পড়া/মোছা + কল আসলে জানানো\n"
+                        + (dndAcc ? "✅" : "⛔") + " বিরক্ত করো না (DND)"
+                        + (dndAcc
+                                ? (PhoneControl.dndOn(this)
+                                        ? " — এখন চালু" : " — এখন বন্ধ")
+                                : " — Settings থেকে Allow লাগবে") + "\n"
+                        + (brightAcc ? "✅" : "⛔")
+                        + " Brightness বদলানো"
+                        + (brightAcc ? ""
+                                : " — Settings থেকে Allow লাগবে"),
+                14, Color.WHITE, false);
+        phoneStatus.setBackgroundResource(R.drawable.glass_card);
+        phoneStatus.setPadding(dp(16), dp(16), dp(16), dp(16));
+        box.addView(phoneStatus);
+        final TextView phoneResult = label("", 14, Color.WHITE, false);
+        phoneResult.setPadding(0, dp(10), 0, dp(10));
+        box.addView(phoneResult);
+
+        if (!contacts || !callPerm || !answerPerm) {
+            Button callBtn = glassBtn(
+                    "📞 কল permission Allow করো (contacts + কল + কল ধরা)");
+            callBtn.setOnClickListener(v -> {
+                requestPermissions(new String[]{
+                        Manifest.permission.READ_CONTACTS,
+                        Manifest.permission.CALL_PHONE,
+                        Manifest.permission.ANSWER_PHONE_CALLS}, 430);
+                phoneResult.setText("Allow চাপ দাও — তারপর বলতে পারবে: "
+                        + "রহিমকে কল করো");
+            });
+            box.addView(callBtn);
+        }
+        if (!sendSms || !readSms) {
+            Button smsBtn = glassBtn(
+                    "📩 SMS permission Allow করো (পাঠানো + পড়া)");
+            smsBtn.setOnClickListener(v -> {
+                requestPermissions(new String[]{
+                        Manifest.permission.SEND_SMS,
+                        Manifest.permission.READ_SMS}, 434);
+                phoneResult.setText("Allow চাপ দাও — তারপর বলতে পারবে: "
+                        + "রহিমকে SMS পাঠাও আমি আসছি");
+            });
+            box.addView(smsBtn);
+        }
+        LinearLayout notifRow = new LinearLayout(this);
+        notifRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button readNotifBtn = glassBtn("🔔 Notification পড়ো");
+        readNotifBtn.setLayoutParams(
+                new LinearLayout.LayoutParams(0, dp(52), 1f));
+        readNotifBtn.setOnClickListener(v -> phoneResult.setText(
+                PhoneControl.notificationListText(this)));
+        notifRow.addView(readNotifBtn);
+        Button clearNotifBtn = glassBtn("🗑 সব notification মুছো");
+        clearNotifBtn.setLayoutParams(
+                new LinearLayout.LayoutParams(0, dp(52), 1f));
+        clearNotifBtn.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle("সব notification মুছবে?")
+                .setMessage("মোছা যায় এমন সব notification মুছে যাবে।")
+                .setPositiveButton("হ্যাঁ, মুছো", (d, w) -> {
+                    int n = PhoneControl.dismissNotifications(this, "");
+                    phoneResult.setText(n < 0
+                            ? "Notification access Allow করো আগে।"
+                            : n == 0 ? "মোছার মতো notification নেই।"
+                                    : "🗑 " + n + "টা notification "
+                                            + "মুছে দিলাম।");
+                })
+                .setNegativeButton("না", null)
+                .show());
+        notifRow.addView(clearNotifBtn);
+        box.addView(notifRow);
+
+        LinearLayout dndRow = new LinearLayout(this);
+        dndRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button dndBtn = glassBtn(PhoneControl.dndOn(this)
+                ? "🔔 বিরক্ত করো না বন্ধ করো"
+                : "🔕 বিরক্ত করো না চালু করো");
+        dndBtn.setLayoutParams(
+                new LinearLayout.LayoutParams(0, dp(52), 1f));
+        dndBtn.setOnClickListener(v -> {
+            if (!PhoneControl.dndAccess(this)) {
+                PhoneControl.openDndSettings(this);
+                phoneResult.setText("Settings-এ NOVA AI খুঁজে Allow/On "
+                        + "করো, তারপর ফিরে এসো।");
+            } else {
+                phoneResult.setText(PhoneControl.setDnd(this,
+                        !PhoneControl.dndOn(this)));
+                build();
+            }
+        });
+        dndRow.addView(dndBtn);
+        Button brightDown = glassBtn("🔅 আলো কমাও");
+        brightDown.setLayoutParams(
+                new LinearLayout.LayoutParams(0, dp(52), 1f));
+        brightDown.setOnClickListener(v -> phoneResult.setText(
+                PhoneControl.brightness(this, "brightness কমাও")));
+        dndRow.addView(brightDown);
+        Button brightUp = glassBtn("🔆 আলো বাড়াও");
+        brightUp.setLayoutParams(
+                new LinearLayout.LayoutParams(0, dp(52), 1f));
+        brightUp.setOnClickListener(v -> phoneResult.setText(
+                PhoneControl.brightness(this, "brightness বাড়াও")));
+        dndRow.addView(brightUp);
+        box.addView(dndRow);
+
         TextView cmds = label("🎙 মুখে যা যা বলতে পারো:\n"
                 + "• Hey Nova — NOVA বলবে \"বলো\", তারপর command দাও\n"
                 + "• টর্চ জ্বালাও / টর্চ বন্ধ করো\n"
@@ -576,6 +713,19 @@ public class FeaturesActivity extends Activity {
                 + "• আবার বলো — শেষ উত্তর আবার শোনাবে\n"
                 + "• আস্তে বলো / জোরে বলো / স্বাভাবিক গতিতে বলো\n"
                 + "• Voice Call-এও এসব চলবে, নোট/reminder/আবহাওয়াও\n"
+                + "• রহিমকে কল করো / আম্মুকে ফোন করো — নাম-নম্বর "
+                + "শুনিয়ে হ্যাঁ বললেই কল\n"
+                + "• নম্বরে কল করো ০১৭... — নম্বর বলেও কল\n"
+                + "• কল এলে: কল ধরো / কল কেটে দাও / রিং বন্ধ করো\n"
+                + "• রহিমকে SMS পাঠাও আমি আসছি — পড়ে শুনিয়ে "
+                + "\"পাঠাও\" বললেই যাবে\n"
+                + "• শেষ SMS পড়ো (OTP/ব্যাংক পড়বে না)\n"
+                + "• notification পড়ো / notification মুছে দাও / "
+                + "WhatsApp-এর notification মুছো\n"
+                + "• বিরক্ত করো না চালু করো / বন্ধ করো\n"
+                + "• brightness বাড়াও / কমাও / অর্ধেক করো / ৫০%\n"
+                + "• Wi-Fi বন্ধ করো / Bluetooth চালু করো — panel "
+                + "খুলবে, switch-এ চাপ তোমার (Android-এর নিয়ম)\n"
                 + "• শুধু \"থামো\" বা \"বন্ধ করো\" একা বললেই শোনা বন্ধ হবে\n"
                 + "• ঘুমাও — background শোনা বন্ধ; ফিরতে এই screen "
                 + "থেকে চালু করো বা app খুলে ডাকো", 14, Color.WHITE, false);

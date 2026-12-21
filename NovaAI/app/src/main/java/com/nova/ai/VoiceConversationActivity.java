@@ -536,6 +536,7 @@ public class VoiceConversationActivity extends Activity
             BigTaskEngine.cancel();
             MessageAssistant.cancelPending();
             TwoStranger.stopSession();
+            PhoneControl.cancelPending();
             endCall(true);
             return;
         }

@@ -87,11 +87,24 @@ public class SharedCommands {
         return false;
     }
 
+    /**
+     * v4.3 phone commands (call/SMS/notifications/DND/brightness).
+     * MainActivity calls this directly (its own richer handlers for
+     * notes/weather/etc. stay), Voice Call reaches it through
+     * handle() below, and background "Hey Nova" opens MainActivity —
+     * so all three flows share the same phone commands.
+     */
+    public static boolean handlePhone(Context ctx, String raw,
+                                      AppControl.Reply reply) {
+        return PhoneControl.handle(ctx, raw, reply);
+    }
+
     /** Returns true if this was a shared command. */
     public static boolean handle(Context ctx, String raw,
                                  AppControl.Reply reply) {
         String cmd = raw.toLowerCase(Locale.ROOT).trim();
 
+        if (handlePhone(ctx, raw, reply)) return true;
         if (DeviceControl.handle(ctx, raw, reply)) return true;
         if (handleRate(ctx, raw, reply)) return true;
 

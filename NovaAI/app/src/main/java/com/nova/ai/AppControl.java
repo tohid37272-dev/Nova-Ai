@@ -182,6 +182,7 @@ public class AppControl {
                 || cmd.contains("stop task")) {
             NovaAccessibilityService.cancelTask();
             BigTaskEngine.cancel();
+            PhoneControl.cancelPending();
             reply.reply("থামিয়ে দিলাম।");
             return true;
         }
