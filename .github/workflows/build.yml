@@ -3,7 +3,7 @@ name: Build NOVA AI APK
 on:
   push:
     paths:
-      - '**.zip'
+      - 'NovaAI/**'
       - '.github/workflows/build.yml'
   workflow_dispatch:
 
@@ -27,13 +27,13 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0"
 
-      - name: Extract Project ZIP
+      - name: Decode images
         run: |
-          ZIP=$(ls -t *.zip | head -1)
-          echo "Using $ZIP"
-          mkdir -p extracted
-          unzip -o "$ZIP" -d extracted
-          find extracted -name settings.gradle
+          for f in $(find NovaAI -name '*.b64'); do
+            base64 -d "$f" > "${f%.b64}"
+            echo "Decoded ${f%.b64}"
+          done
+          find NovaAI -name 'settings.gradle'
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -42,11 +42,9 @@ jobs:
 
       - name: Build APK
         run: |
-          PROJECT_DIR=$(dirname "$(find extracted -name settings.gradle | head -1)")
-          echo "Project: $PROJECT_DIR"
-          echo "sdk.dir=$ANDROID_HOME" > "$PROJECT_DIR/local.properties"
-          gradle -p "$PROJECT_DIR" assembleDebug --stacktrace
-          APK=$(find "$PROJECT_DIR" -path '*outputs/apk/debug/*.apk' | head -1)
+          echo "sdk.dir=$ANDROID_HOME" > NovaAI/local.properties
+          gradle -p NovaAI assembleDebug --stacktrace
+          APK=$(find NovaAI -path '*outputs/apk/debug/*.apk' | head -1)
           echo "APK: $APK"
           cp "$APK" NOVA-AI.apk
 
