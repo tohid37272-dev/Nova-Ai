@@ -563,13 +563,32 @@ public class MessageAssistant {
         return false;
     }
 
-    /** Exact-ish "no" — contains() would match নামাজ/থাকব etc. */
+    /**
+     * Exact-ish "no" — contains() would match নামাজ/থাকব etc.
+     * v4.2: also "করো না" / "পাঠাও না" — checked before any yes.
+     */
     private static boolean isNo(String cmd) {
         return cmd.equals("না") || cmd.startsWith("না ")
                 || cmd.startsWith("না,") || cmd.equals("থাক")
                 || cmd.equals("বাদ দাও") || cmd.equals("বাতিল")
                 || cmd.equals("cancel") || cmd.contains("পাঠিও না")
-                || cmd.contains("পাঠাবে না") || cmd.contains("বাতিল করো");
+                || cmd.contains("পাঠাবে না") || cmd.contains("বাতিল করো")
+                || cmd.contains("করো না") || cmd.contains("পাঠাও না")
+                || cmd.contains("করবে না") || cmd.contains("দিও না")
+                || cmd.contains("চাই না");
+    }
+
+
+    /**
+     * v4.2: while dictating, the words are the message itself —
+     * "তুমি এটা করো না" is text to write, not a cancel. Only a
+     * bare no cancels dictation.
+     */
+    private static boolean isDictationCancel(String cmd) {
+        return cmd.equals("না") || cmd.startsWith("না ")
+                || cmd.equals("থাক") || cmd.equals("বাদ দাও")
+                || cmd.equals("বাতিল") || cmd.equals("cancel")
+                || cmd.equals("করো না") || cmd.equals("পাঠাও না");
     }
 
     private static void replyMain(AppControl.Reply reply, String text) {
@@ -586,19 +605,19 @@ public class MessageAssistant {
         String cmd = raw.toLowerCase(Locale.ROOT).trim();
 
         if (state == 3) {
-            if (any(cmd, "পাঠাও", "পাঠিয়ে দাও", "send", "হ্যাঁ", "হ্যা",
-                    "ঠিক আছে", "ok")) {
-                final String text = draft;
-                reply.reply("পাঠাচ্ছি...");
-                new Thread(() -> doSend(ctx, text, reply)).start();
-                return true;
-            }
-            if (isNo(cmd)) {
+            // v4.2: negation first — "পাঠাও না" must never send.
+            if (isNo(cmd) || VoiceSafety.hasNegation(raw)) {
                 cancelPending();
                 reply.reply("ঠিক আছে, পাঠালাম না।"
                         + (draftTyped
                                 ? " লেখাটা অ্যাপে লেখা আছে, তুমি চাইলে "
                                         + "মুছে দিও।" : ""));
+                return true;
+            }
+            if (VoiceSafety.isYes(raw)) {
+                final String text = draft;
+                reply.reply("পাঠাচ্ছি...");
+                new Thread(() -> doSend(ctx, text, reply)).start();
                 return true;
             }
             if (cmd.contains("সুন্দর করে")) {
@@ -626,7 +645,7 @@ public class MessageAssistant {
         }
 
         if (state == 2) {
-            if (isNo(cmd)) {
+            if (isDictationCancel(cmd)) {
                 cancelPending();
                 reply.reply("ঠিক আছে, উত্তর দিলাম না। পরে দিতে চাইলে "
                         + "বলো: পরে উত্তর দেব — মনে করিয়ে দেব।");
@@ -649,8 +668,16 @@ public class MessageAssistant {
         }
 
         // state == 1: announced, waiting yes / direct dictation
-        if (any(cmd, "হ্যাঁ", "হ্যা", "উত্তর দেব", "উত্তর দাও",
-                "উত্তর দিব", "yes") || cmd.equals("দাও")) {
+        // v4.2: "না, উত্তর দেব না" must not match "উত্তর দেব".
+        if (isNo(cmd) || VoiceSafety.hasNegation(raw)) {
+            cancelPending();
+            reply.reply("ঠিক আছে। পরে উত্তর দিতে চাইলে বলো: "
+                    + "পরে উত্তর দেব।");
+            return true;
+        }
+        if ((any(cmd, "হ্যাঁ", "হ্যা", "উত্তর দেব", "উত্তর দাও",
+                "উত্তর দিব", "yes") || cmd.equals("দাও"))
+                && !VoiceSafety.hasNegation(raw)) {
             JSONObject o = findById(ctx, targetId);
             if (o != null) {
                 targetPkg = o.optString("pkg");

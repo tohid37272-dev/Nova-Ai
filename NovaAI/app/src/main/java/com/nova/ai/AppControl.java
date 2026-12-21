@@ -92,11 +92,10 @@ public class AppControl {
         if (MessageAssistant.handlePending(ctx, raw, reply)) return true;
 
         // --- v3.9: Big Task agent ("বড় কাজ: ...") ---
+        // v4.2: negation first — "করো না" must never mean yes.
         if (BigTaskEngine.isWaitingConfirm()
-                && any(cmd, "হ্যাঁ", "হ্যা", "yes", "করো", "ঠিক আছে", "ok",
-                        "না", "বাতিল", "cancel")) {
-            boolean yes = any(cmd, "হ্যাঁ", "হ্যা", "yes", "করো",
-                    "ঠিক আছে", "ok") && !cmd.startsWith("না");
+                && (VoiceSafety.isNo(raw) || VoiceSafety.isYes(raw))) {
+            boolean yes = VoiceSafety.isYes(raw);
             BigTaskEngine.confirm(yes);
             reply.reply(yes ? "ঠিক আছে, করছি..." : "বাতিল করলাম, করিনি।");
             return true;
@@ -153,8 +152,17 @@ public class AppControl {
         }
 
         // --- confirmation answer for a pending dangerous action ---
+        // v4.2: check negation BEFORE yes — "করো না" / "পাঠাও না"
+        // must never execute the pending action.
         if (pendingAction != null) {
-            if (any(cmd, "হ্যাঁ", "হ্যা", "yes", "করো", "পাঠাও", "ঠিক আছে", "ok")) {
+            if (VoiceSafety.isNo(raw)) {
+                pendingAction = null;
+                pendingDesc = "";
+                NovaAccessibilityService.cancelTask();
+                reply.reply("বাতিল করলাম, কিছু করিনি।");
+                return true;
+            }
+            if (VoiceSafety.isYes(raw)) {
                 Runnable action = pendingAction;
                 String desc = pendingDesc;
                 pendingAction = null;
@@ -162,13 +170,6 @@ public class AppControl {
                 NovaAccessibilityService.log(ctx, "Md অনুমতি দিল: " + desc);
                 reply.reply("ঠিক আছে, করছি...");
                 new Thread(action).start();
-                return true;
-            }
-            if (any(cmd, "না", "বাতিল", "cancel", "থামো", "stop")) {
-                pendingAction = null;
-                pendingDesc = "";
-                NovaAccessibilityService.cancelTask();
-                reply.reply("বাতিল করলাম, কিছু করিনি।");
                 return true;
             }
             // Any other command: drop the pending action and continue.

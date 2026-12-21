@@ -23,6 +23,7 @@ import android.os.Vibrator;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
 import android.widget.Toast;
 
 import java.util.ArrayList;
@@ -71,9 +72,12 @@ public class WakeWordService extends Service implements RecognitionListener {
     private static volatile boolean appBusy = false;
     /** True only while MainActivity is actually resumed (in front). */
     private static volatile boolean appForeground = false;
+    /** v4.2 watchdog: when appBusy last turned true. */
+    private static volatile long busySince = 0;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private SpeechRecognizer recognizer;
+    private TextToSpeech tts;
     private boolean listening = false;
     private boolean triggered = false;
     // v3.4: brief wait after a partial wake match so a command spoken
@@ -97,6 +101,7 @@ public class WakeWordService extends Service implements RecognitionListener {
 
     /** MainActivity calls this so the service never fights the app for the mic. */
     public static void setAppBusy(boolean busy) {
+        if (busy && !appBusy) busySince = System.currentTimeMillis();
         appBusy = busy;
     }
 
@@ -198,6 +203,16 @@ public class WakeWordService extends Service implements RecognitionListener {
         super.onCreate();
         running = true;
         createChannels(this);
+        // v4.2: voice for the "ঘুমাও" acknowledgement + way back.
+        tts = new TextToSpeech(this, status -> {
+            if (status == TextToSpeech.SUCCESS && tts != null) {
+                try {
+                    tts.setLanguage(new Locale("bn", "BD"));
+                    VoiceOut.applyFemaleVoice(tts);
+                    tts.setPitch(1.25f);
+                } catch (Exception ignored) { }
+            }
+        });
     }
 
     @Override
@@ -264,6 +279,10 @@ public class WakeWordService extends Service implements RecognitionListener {
         if (recognizer != null) {
             try { recognizer.destroy(); } catch (Exception ignored) { }
             recognizer = null;
+        }
+        if (tts != null) {
+            try { tts.stop(); tts.shutdown(); } catch (Exception ignored) { }
+            tts = null;
         }
         super.onDestroy();
     }
@@ -346,9 +365,17 @@ public class WakeWordService extends Service implements RecognitionListener {
     private void tryStartListening() {
         if (!running || !isEnabled(this)) return;
         if (appBusy) {
-            // App is in front / listening / speaking — wait, then retry.
-            scheduleRestart(1000);
-            return;
+            // v4.2 watchdog: a stuck appBusy (TTS hang, app killed
+            // mid-command) must not mute "Hey Nova" forever. The app
+            // re-asserts busy while it is really in front.
+            if (!appForeground && busySince > 0
+                    && System.currentTimeMillis() - busySince > 180000) {
+                appBusy = false;
+            } else {
+                // App is in front / listening / speaking — wait, retry.
+                scheduleRestart(1000);
+                return;
+            }
         }
         if (listening) return;
         ensureRecognizer();
@@ -474,8 +501,20 @@ public class WakeWordService extends Service implements RecognitionListener {
         vibrateAndBeep();
         setEnabled(this, false);
         stopListeningLoop();
-        stopForeground(true);
-        stopSelf();
+        // v4.2: no one-way trap — say how to wake her again, then stop.
+        String msg = "ঠিক আছে, ঘুমাচ্ছি। আবার জাগাতে NOVA app খুলে "
+                + "আমাকে ডাকো, বা Menu থেকে Hands-free control-এ "
+                + "Background listening চালু করো।";
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+        if (tts != null) {
+            try {
+                tts.speak(msg, TextToSpeech.QUEUE_FLUSH, null, "nova_sleep");
+            } catch (Exception ignored) { }
+        }
+        handler.postDelayed(() -> {
+            stopForeground(true);
+            stopSelf();
+        }, 6000);
     }
 
     private void vibrateAndBeep() {

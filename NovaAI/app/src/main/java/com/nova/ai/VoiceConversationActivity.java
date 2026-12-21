@@ -71,6 +71,9 @@ public class VoiceConversationActivity extends Activity
     private boolean thinking = false;
     private boolean greeted = false;
     private int silentRounds = 0;
+    private String lastSpoken = "";       // v4.2 "আবার বলো"
+    private int speakGen = 0;             // v4.2 watchdog generation
+    private boolean watchdogNotice = false;
     private boolean userPaused = false; // orb tap pause (v3.8)
     private float rmsLevel = 0f;
     private final List<String> contextLines = new ArrayList<>();
@@ -206,10 +209,20 @@ public class VoiceConversationActivity extends Activity
                 tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                     @Override public void onStart(String id) { }
                     @Override public void onError(String id) {
-                        runOnUiThread(() -> onSpeakDone());
+                        runOnUiThread(() -> {
+                            if (id != null && id.equals(
+                                    "nova_call_" + speakGen)) {
+                                onSpeakDone();
+                            }
+                        });
                     }
                     @Override public void onDone(String id) {
-                        runOnUiThread(() -> onSpeakDone());
+                        runOnUiThread(() -> {
+                            if (id != null && id.equals(
+                                    "nova_call_" + speakGen)) {
+                                onSpeakDone();
+                            }
+                        });
                     }
                 });
                 maybeStart();
@@ -275,10 +288,14 @@ public class VoiceConversationActivity extends Activity
                     && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 maybeStart();
             } else {
-                Toast.makeText(this,
-                        "Mic permission Allow না করলে voice কথা হবে না",
-                        Toast.LENGTH_LONG).show();
-                finish();
+                // v4.2: clear Bengali explanation before closing.
+                String msg = "Mic permission বন্ধ আছে, তাই শুনতে পারছি না। "
+                        + "ফোনের Settings → Apps → NOVA AI → Permissions "
+                        + "→ Microphone → Allow করে আবার Voice Call খোলো।";
+                setStatus("🎙 Mic permission নেই");
+                novaText.setText("NOVA: " + msg);
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+                handler.postDelayed(this::finish, 4000);
             }
         }
     }
@@ -371,6 +388,18 @@ public class VoiceConversationActivity extends Activity
         finish();
     }
 
+    /** v4.2: hand a command to MainActivity (e.g. screenshot vision). */
+    private void openMainCommand(String command) {
+        endCall(false);
+        Intent i = new Intent(this, MainActivity.class);
+        i.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP
+                | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        i.putExtra("nova_action", "message");
+        i.putExtra("nova_message", command);
+        startActivity(i);
+        finish();
+    }
+
     private void endCall(boolean sayBye) {
         active = false;
         stopListening();
@@ -451,7 +480,10 @@ public class VoiceConversationActivity extends Activity
         listening = false;
         if (!active || muted || speaking || thinking || userPaused) return;
         if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
-            setStatus("Mic permission নেই — Settings থেকে Allow করো");
+            setStatus("🎙 Mic permission নেই");
+            novaText.setText("NOVA: Mic permission বন্ধ আছে। Settings → "
+                    + "Apps → NOVA AI → Permissions → Microphone → "
+                    + "Allow করে আবার এসো।");
             return;
         }
         // v3.8: silence / no-match / busy / network — keep listening
@@ -497,15 +529,22 @@ public class VoiceConversationActivity extends Activity
         addTranscript("তুমি", text, true);
         String cmd = text.toLowerCase(Locale.ROOT);
 
-        if (cmd.contains("কথা শেষ") || cmd.contains("bye nova")
-                || cmd.contains("বাই নোভা") || cmd.equals("বাই")
-                || cmd.equals("থামো") || cmd.contains("বন্ধ করো")
-                || cmd.equals("stop") || cmd.contains("ভয়েস বন্ধ")) {
+        // v4.2: only a BARE stop phrase ends the call —
+        // "টর্চ বন্ধ করো" / "গান বন্ধ করো" are device commands.
+        if (VoiceSafety.isStopPhrase(text) || cmd.equals("বাই")) {
             NovaAccessibilityService.cancelTask();
             BigTaskEngine.cancel();
             MessageAssistant.cancelPending();
             TwoStranger.stopSession();
             endCall(true);
+            return;
+        }
+        // v4.2: repeat last reply
+        if (cmd.contains("আবার বলো") || cmd.contains("আবার শোনাও")
+                || cmd.contains("কী বললে") || cmd.contains("কি বললে")) {
+            speak(lastSpoken.isEmpty()
+                    ? "আগে তো কিছু বলিনি। বলো, কী করতে হবে?"
+                    : lastSpoken);
             return;
         }
         String mode = Personality.parseCommand(text);
@@ -517,17 +556,23 @@ public class VoiceConversationActivity extends Activity
             speak(Personality.switchedText(mode, name));
             return;
         }
-        if (cmd.contains("ব্রিফিং") || cmd.contains("briefing")) {
-            speakBriefing();
-            return;
-        }
-        if (cmd.contains("সময় কত") || cmd.contains("কয়টা বাজে")) {
-            speak("এখন সময় " + new SimpleDateFormat("hh:mm a", Locale.US)
-                    .format(new Date()));
+        // v4.2: screenshot explain needs MainActivity's vision flow.
+        if (cmd.contains("screenshot বুঝিয়ে")
+                || cmd.contains("স্ক্রিনশট বুঝিয়ে")
+                || cmd.contains("screenshot বোঝাও")
+                || cmd.contains("স্ক্রিনশট বোঝাও")) {
+            openMainCommand("screenshot বুঝিয়ে বলো");
             return;
         }
         // v3.7: App Control commands also work in Voice Call
         if (AppControl.handle(this, text, this::speak)) return;
+        // v4.2: same full command list as normal voice — torch,
+        // music, volume, lock, notes, reminders, weather, expenses,
+        // prayer, briefing, time/date/battery, আস্তে বলো ...
+        AppControl.Reply speakReply = t -> runOnUiThread(() -> {
+            if (active) speak(t);
+        });
+        if (SharedCommands.handle(this, text, speakReply)) return;
         askGemini(text);
     }
 
@@ -580,21 +625,43 @@ public class VoiceConversationActivity extends Activity
     }
 
     private void speak(String text) {
+        speakInternal(text, false);
+    }
+
+    private void speakInternal(String text, boolean isWatchdogNotice) {
         if (!active) return;
+        if (!isWatchdogNotice) {
+            lastSpoken = text;
+            watchdogNotice = false;
+        }
         stopListening();
         speaking = true;
         setStatus("🔊 NOVA বলছে... (থামাতে orb-এ চাপ দাও)");
         novaText.setText("NOVA: " + text);
         addTranscript("NOVA", text, false);
-        speakOut(text, false);
+        final int gen = ++speakGen;
+        // v4.2 watchdog: TTS/ElevenLabs hang must not kill the call.
+        long timeout = Math.min(60000L, 9000L + text.length() * 160L);
+        handler.postDelayed(() -> {
+            if (gen != speakGen || !speaking || !active) return;
+            speaking = false;
+            stopSpeaking();
+            if (!watchdogNotice) {
+                watchdogNotice = true;
+                speakInternal("শুনতে সমস্যা হচ্ছে, আবার বলো।", true);
+            } else {
+                onSpeakDone();
+            }
+        }, timeout);
+        speakOut(text, false, gen);
     }
 
     private void speakFinal(String text) {
         speaking = true;
-        speakOut(text, true);
+        speakOut(text, true, ++speakGen);
     }
 
-    private void speakOut(String text, boolean isFinal) {
+    private void speakOut(String text, boolean isFinal, final int gen) {
         SharedPreferences sp = getSharedPreferences(
                 SettingsActivity.PREFS, MODE_PRIVATE);
         String elevenKey = sp.getString(SettingsActivity.KEY_ELEVEN, "").trim();
@@ -607,20 +674,28 @@ public class VoiceConversationActivity extends Activity
             VoiceOut.eleven(this, elevenKey,
                     sp.getString(SettingsActivity.KEY_VOICE, ""),
                     pitch, rate, text,
-                    () -> runOnUiThread(() -> { if (!isFinal) onSpeakDone(); }),
-                    () -> runOnUiThread(() -> builtinSpeak(text, isFinal)));
+                    () -> runOnUiThread(() -> {
+                        if (!isFinal && gen == speakGen) onSpeakDone();
+                    }),
+                    () -> runOnUiThread(() -> {
+                        if (gen == speakGen) builtinSpeak(text, isFinal, gen);
+                    }));
         } else {
-            builtinSpeak(text, isFinal);
+            builtinSpeak(text, isFinal, gen);
         }
     }
 
-    private void builtinSpeak(String text, boolean isFinal) {
+    private void builtinSpeak(String text, boolean isFinal, int gen) {
         if (tts != null && ttsReady) {
             VoiceOut.applyFemaleVoice(tts);
             tts.setPitch(Math.max(1.15f, Personality.effectivePitch(this) / 100f));
             tts.setSpeechRate(Personality.effectiveRate(this));
-            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null,
-                    isFinal ? "nova_final" : "nova_call");
+            int r = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null,
+                    isFinal ? "nova_final" : "nova_call_" + gen);
+            if (r == TextToSpeech.ERROR && !isFinal) {
+                speaking = false;
+                onSpeakDone();
+            }
             if (isFinal) speaking = false;
         } else {
             // No voice ready: show text and keep the loop going.

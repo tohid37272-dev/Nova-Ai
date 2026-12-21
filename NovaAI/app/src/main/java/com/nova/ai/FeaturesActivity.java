@@ -75,7 +75,8 @@ public class FeaturesActivity extends Activity {
         super.onResume();
         // Back from phone Accessibility settings: refresh on/off status.
         if ("appcontrol".equals(screen) || "messages".equals(screen)
-                || "twostranger".equals(screen)) build();
+                || "twostranger".equals(screen)
+                || "handsfree".equals(screen)) build();
     }
 
     @Override
@@ -128,6 +129,7 @@ public class FeaturesActivity extends Activity {
             case "appcontrol": return "🖐 অ্যাপ কন্ট্রোল";
             case "messages": return "💬 মেসেজ সহকারী";
             case "twostranger": return "👋 Two Stranger চ্যাট";
+            case "handsfree": return "🎙 Hands-free control";
             default: return "☰ Menu — সব Feature";
         }
     }
@@ -144,6 +146,7 @@ public class FeaturesActivity extends Activity {
             case "appcontrol": return "অন্য অ্যাপের ভিতরে ঢুকে কাজ করবে";
             case "messages": return "মেসেজ পড়বে, তুমি বললেই উত্তর লিখবে";
             case "twostranger": return "NOVA সাহায্য করবে, পাঠানো তোমার অনুমতিতে";
+            case "handsfree": return "মোবাইল না ধরে মুখে বলে গান, টর্চ, volume, lock";
             default: return "Tap করলেই খুলবে — voice বলতে হবে না";
         }
     }
@@ -197,6 +200,7 @@ public class FeaturesActivity extends Activity {
             case "appcontrol": buildAppControl(box); break;
             case "messages": buildMessages(box); break;
             case "twostranger": buildTwoStranger(box); break;
+            case "handsfree": buildHandsFree(box); break;
             default: buildMenu(box); break;
         }
     }
@@ -271,7 +275,15 @@ public class FeaturesActivity extends Activity {
             {"📄", "ফাইল পড়ো", "file"},
         };
         addGrid(box, moved, false);
-        TextView h41 = label("নতুন power (v4.1)", 16, 0xFFFF5A6A, true);
+        TextView h42 = label("নতুন power (v4.2)", 16, 0xFFFF5A6A, true);
+        h42.setPadding(0, dp(18), 0, 0);
+        box.addView(h42);
+        String[][] fresh42 = {
+            {"🎙", "Hands-free control", "handsfree"},
+            {"🎵", "গান / টর্চ / lock", "handsfree"},
+        };
+        addGrid(box, fresh42, true);
+        TextView h41 = label("আগের power (v4.1)", 16, 0xFFFF5A6A, true);
         h41.setPadding(0, dp(18), 0, 0);
         box.addView(h41);
         String[][] fresh41 = {
@@ -398,6 +410,184 @@ public class FeaturesActivity extends Activity {
         }
     }
 
+
+    // ---------- v4.2 Hands-free control ----------
+    private void buildHandsFree(LinearLayout box) {
+        boolean mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED;
+        boolean bg = WakeWordService.isEnabled(this);
+        boolean notif = DeviceControl.hasNotificationAccess(this);
+        boolean access = NovaAccessibilityService.isEnabled(this);
+        TextView status = label(
+                (mic ? "✅" : "⛔") + " Mic permission"
+                        + (mic ? " আছে" : " নেই — voice চলবে না") + "\n"
+                        + (bg ? "✅" : "⛔") + " Background listening (Hey Nova)"
+                        + (bg ? " চালু" : " বন্ধ") + "\n"
+                        + (notif ? "✅" : "⛔") + " Notification access"
+                        + (notif ? " আছে — গান কন্ট্রোল নিশ্চিত হবে"
+                                : " নেই — গান কন্ট্রোল signal দিয়ে চেষ্টা হবে")
+                        + "\n"
+                        + (access ? "✅" : "⛔") + " অ্যাপ কন্ট্রোল"
+                        + (access ? " চালু — lock/screenshot হবে"
+                                : " বন্ধ — lock/screenshot হবে না"),
+                15, Color.WHITE, false);
+        status.setBackgroundResource(R.drawable.glass_card);
+        status.setPadding(dp(16), dp(16), dp(16), dp(16));
+        box.addView(status);
+
+        final TextView result = label("", 14, Color.WHITE, false);
+        result.setPadding(0, dp(10), 0, dp(10));
+
+        Button bgBtn = glassBtn(bg
+                ? "🌙 Background listening বন্ধ করো (ঘুমাও)"
+                : "🎙 Background listening চালু করো (Hey Nova)");
+        bgBtn.setOnClickListener(v -> {
+            if (WakeWordService.isEnabled(this)) {
+                WakeWordService.stop(this);
+                Toast.makeText(this, "Background listening বন্ধ হলো। "
+                        + "আবার চালু করতে এই বাটনেই চাপ দাও।",
+                        Toast.LENGTH_LONG).show();
+            } else if (checkSelfPermission(
+                    Manifest.permission.RECORD_AUDIO)
+                    != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{
+                        Manifest.permission.RECORD_AUDIO}, 421);
+                result.setText("Mic permission Allow করো, তারপর "
+                        + "আবার এই বাটনে চাপ দাও।");
+            } else {
+                WakeWordService.setEnabled(this, true);
+                boolean started = WakeWordService.start(this);
+                Toast.makeText(this, started
+                        ? "চালু হলো ✓ এখন অ্যাপের বাইরেও বলো: Hey Nova"
+                        : "চালু করতে পারলাম না — ফোনের battery "
+                                + "settings-এ NOVA-কে unrestricted করো।",
+                        Toast.LENGTH_LONG).show();
+            }
+            build();
+        });
+        box.addView(bgBtn);
+
+        if (!notif) {
+            Button notifBtn = glassBtn(
+                    "🔔 Notification access Allow করো (গান কন্ট্রোলের জন্য)");
+            notifBtn.setOnClickListener(v -> {
+                try {
+                    startActivity(new Intent(
+                            Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+                } catch (Exception e) {
+                    result.setText("Settings খুলতে পারলাম না।");
+                }
+            });
+            box.addView(notifBtn);
+        }
+        if (!access) {
+            Button accessBtn = glassBtn(
+                    "🖐 অ্যাপ কন্ট্রোল চালু করো (lock/screenshot-এর জন্য)");
+            accessBtn.setOnClickListener(
+                    v -> NovaAccessibilityService.openSettings(this));
+            box.addView(accessBtn);
+        }
+
+        box.addView(label("🎵 গান / video", 16, 0xFFFF5A6A, true));
+        LinearLayout mediaRow = new LinearLayout(this);
+        mediaRow.setOrientation(LinearLayout.HORIZONTAL);
+        String[][] mediaBtns = {
+            {"⏮ আগের", "prev"}, {"⏸ থামাও", "pause"},
+            {"▶ চালাও", "play"}, {"⏭ পরের", "next"},
+        };
+        for (String[] mb : mediaBtns) {
+            final String action = mb[1];
+            Button b = glassBtn(mb[0]);
+            b.setLayoutParams(new LinearLayout.LayoutParams(0, dp(52), 1f));
+            b.setOnClickListener(v -> result.setText(
+                    DeviceControl.media(this, action)));
+            mediaRow.addView(b);
+        }
+        box.addView(mediaRow);
+
+        box.addView(label("🔦 টর্চ / 🔊 volume", 16, 0xFFFF5A6A, true));
+        LinearLayout devRow = new LinearLayout(this);
+        devRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button torchBtn = glassBtn(DeviceControl.isTorchOn()
+                ? "🔦 টর্চ বন্ধ করো" : "🔦 টর্চ জ্বালাও");
+        torchBtn.setLayoutParams(new LinearLayout.LayoutParams(0, dp(52), 1f));
+        torchBtn.setOnClickListener(v -> {
+            Toast.makeText(this, DeviceControl.torch(this,
+                    !DeviceControl.isTorchOn()), Toast.LENGTH_SHORT).show();
+            build();
+        });
+        devRow.addView(torchBtn);
+        Button volDown = glassBtn("🔉 Volume −");
+        volDown.setLayoutParams(new LinearLayout.LayoutParams(0, dp(52), 1f));
+        volDown.setOnClickListener(v -> result.setText(
+                DeviceControl.volume(this, "down")));
+        devRow.addView(volDown);
+        Button volUp = glassBtn("🔊 Volume +");
+        volUp.setLayoutParams(new LinearLayout.LayoutParams(0, dp(52), 1f));
+        volUp.setOnClickListener(v -> result.setText(
+                DeviceControl.volume(this, "up")));
+        devRow.addView(volUp);
+        box.addView(devRow);
+        LinearLayout muteRow = new LinearLayout(this);
+        muteRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button muteBtn = glassBtn("🔇 শব্দ বন্ধ (mute)");
+        muteBtn.setLayoutParams(new LinearLayout.LayoutParams(0, dp(52), 1f));
+        muteBtn.setOnClickListener(v -> result.setText(
+                DeviceControl.volume(this, "mute")));
+        muteRow.addView(muteBtn);
+        Button unmuteBtn = glassBtn("🔊 শব্দ চালু");
+        unmuteBtn.setLayoutParams(new LinearLayout.LayoutParams(0, dp(52), 1f));
+        unmuteBtn.setOnClickListener(v -> result.setText(
+                DeviceControl.volume(this, "unmute")));
+        muteRow.addView(unmuteBtn);
+        box.addView(muteRow);
+
+        box.addView(label("🔒 ফোন / 📸 screenshot", 16, 0xFFFF5A6A, true));
+        LinearLayout lockRow = new LinearLayout(this);
+        lockRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button shotBtn = glassBtn("📸 Screenshot নাও");
+        shotBtn.setLayoutParams(new LinearLayout.LayoutParams(0, dp(52), 1f));
+        shotBtn.setOnClickListener(v -> result.setText(
+                DeviceControl.screenshot(this)));
+        lockRow.addView(shotBtn);
+        Button lockBtn = glassBtn("🔒 ফোন lock করো");
+        lockBtn.setLayoutParams(new LinearLayout.LayoutParams(0, dp(52), 1f));
+        lockBtn.setOnClickListener(v -> {
+            String problem = DeviceControl.lockProblem(this);
+            if (problem != null) {
+                result.setText(problem);
+            } else {
+                result.setText("Lock করছি...");
+                new android.os.Handler(android.os.Looper.getMainLooper())
+                        .postDelayed(() -> DeviceControl.lockNow(this), 800);
+            }
+        });
+        lockRow.addView(lockBtn);
+        box.addView(lockRow);
+        box.addView(result);
+
+        TextView cmds = label("🎙 মুখে যা যা বলতে পারো:\n"
+                + "• Hey Nova — NOVA বলবে \"বলো\", তারপর command দাও\n"
+                + "• টর্চ জ্বালাও / টর্চ বন্ধ করো\n"
+                + "• গান থামাও / গান আবার চালাও / পরের গান / আগের গান\n"
+                + "• ভলিউম বাড়াও / কমাও / অর্ধেক করো / বন্ধ করো / চালু করো\n"
+                + "• ফোন lock করো (খুলতে PIN/আঙুল তোমারই লাগবে)\n"
+                + "• screenshot নাও / screenshot বুঝিয়ে বলো\n"
+                + "• আবার বলো — শেষ উত্তর আবার শোনাবে\n"
+                + "• আস্তে বলো / জোরে বলো / স্বাভাবিক গতিতে বলো\n"
+                + "• Voice Call-এও এসব চলবে, নোট/reminder/আবহাওয়াও\n"
+                + "• শুধু \"থামো\" বা \"বন্ধ করো\" একা বললেই শোনা বন্ধ হবে\n"
+                + "• ঘুমাও — background শোনা বন্ধ; ফিরতে এই screen "
+                + "থেকে চালু করো বা app খুলে ডাকো", 14, Color.WHITE, false);
+        cmds.setBackgroundResource(R.drawable.glass_card);
+        cmds.setPadding(dp(16), dp(16), dp(16), dp(16));
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        cLp.setMargins(0, dp(8), 0, dp(14));
+        cmds.setLayoutParams(cLp);
+        box.addView(cmds);
+    }
 
     // ---------- v3.7 App Control (Accessibility) ----------
     private void buildAppControl(LinearLayout box) {

@@ -94,6 +94,12 @@ public class MainActivity extends Activity {
     private boolean voiceSession = false; // v3.8: stays on until Md says stop
     private int listenErrorRounds = 0;
     private boolean speakingActive = false;
+    private boolean ttsReady = false;
+    private String lastSpoken = "";      // v4.2 "আবার বলো"
+    private int speakGen = 0;            // v4.2 watchdog generation
+    private boolean watchdogNotice = false;
+    private boolean pendingWakeListen = false; // "বলো" then mic opens
+    private int busyWaitRounds = 0;
     private long lastWakeHandledAt = 0;
     private static final int VOICE_REQUEST = 101;
     private static final int CAMERA_REQUEST = 201;
@@ -121,6 +127,7 @@ public class MainActivity extends Activity {
 
         tts = new TextToSpeech(this, status -> {
             if (status == TextToSpeech.SUCCESS) {
+                ttsReady = true;
                 int r = tts.setLanguage(new Locale("bn", "BD"));
                 if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
                     tts.setLanguage(Locale.US);
@@ -128,12 +135,23 @@ public class MainActivity extends Activity {
                 tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                     @Override public void onStart(String id) { }
                     @Override public void onError(String id) {
-                        runOnUiThread(() -> { speakingActive = false; continueConversation(); });
+                        runOnUiThread(() -> {
+                            if (!isCurrentUtterance(id)) return;
+                            speakingActive = false;
+                            continueConversation();
+                        });
                     }
                     @Override public void onDone(String id) {
-                        runOnUiThread(() -> { speakingActive = false; setStatus("● Online"); continueConversation(); });
+                        runOnUiThread(() -> {
+                            if (!isCurrentUtterance(id)) return;
+                            speakingActive = false;
+                            setStatus("● Online");
+                            continueConversation();
+                        });
                     }
                 });
+            } else {
+                ttsReady = false;
             }
         });
 
@@ -176,7 +194,7 @@ public class MainActivity extends Activity {
         findViewById(R.id.trgFacebook).setOnClickListener(v -> handleUserMessage("Open Facebook"));
         findViewById(R.id.trgWhatsapp).setOnClickListener(v -> handleUserMessage("Open WhatsApp"));
         findViewById(R.id.trgCamera).setOnClickListener(v -> handleUserMessage("ক্যামেরা খোলো"));
-        findViewById(R.id.trgTorch).setOnClickListener(v -> handleUserMessage(torchOn ? "টর্চ বন্ধ করো" : "টর্চ জ্বালাও"));
+        findViewById(R.id.trgTorch).setOnClickListener(v -> handleUserMessage(DeviceControl.isTorchOn() ? "টর্চ বন্ধ করো" : "টর্চ জ্বালাও"));
         findViewById(R.id.trgMaps).setOnClickListener(v -> handleUserMessage("Open Maps"));
         findViewById(R.id.trgGmail).setOnClickListener(v -> handleUserMessage("Open Gmail"));
         findViewById(R.id.trgPlay).setOnClickListener(v -> handleUserMessage("Open Play Store"));
@@ -270,8 +288,10 @@ public class MainActivity extends Activity {
             }
             showPanel(listeningPanel);
             TextView listenText = findViewById(R.id.listenText);
-            if (listenText != null) listenText.setText("শুনছি... থামাতে বলো 'থামো'");
-            chatScroll.postDelayed(() -> startVoiceInput(), 600);
+            if (listenText != null) listenText.setText("বলো... শুনছি");
+            // v4.2: spoken acknowledgement, then the mic opens.
+            pendingWakeListen = true;
+            speak("বলো, কী করতে হবে?");
         }
     }
 
@@ -458,8 +478,20 @@ public class MainActivity extends Activity {
         speak(text);
     }
 
+    private boolean isCurrentUtterance(String id) {
+        return id != null && id.equals("nova_" + speakGen);
+    }
+
     // Voice out: engine chosen in Settings (Auto / ElevenLabs / phone voice).
     private void speak(String text) {
+        speakInternal(text, false);
+    }
+
+    private void speakInternal(String text, boolean isWatchdogNotice) {
+        if (!isWatchdogNotice) {
+            lastSpoken = text;
+            watchdogNotice = false;
+        }
         boolean readAloud = getSharedPreferences(SettingsActivity.PREFS, MODE_PRIVATE)
                 .getBoolean(SettingsActivity.KEY_READ_ALOUD, true);
         if (!readAloud) {
@@ -471,6 +503,27 @@ public class MainActivity extends Activity {
         speakingActive = true;
         WakeWordService.setAppBusy(true);
         setStatus("● বলছি... 🔊");
+        final int gen = ++speakGen;
+        // v4.2 watchdog: if TTS/ElevenLabs hangs and onDone never
+        // comes, NOVA must not stay silent with a dead mic. After a
+        // generous timeout she says so and listens again.
+        long timeout = Math.min(60000L, 9000L + text.length() * 160L);
+        chatScroll.postDelayed(() -> {
+            if (gen != speakGen || !speakingActive) return;
+            speakingActive = false;
+            VoiceOut.stop();
+            if (tts != null) {
+                try { tts.stop(); } catch (Exception ignored) { }
+            }
+            if (!watchdogNotice) {
+                watchdogNotice = true;
+                addBubble("শুনতে/বলতে সমস্যা হচ্ছে, আবার বলো।", false);
+                speakInternal("শুনতে সমস্যা হচ্ছে, আবার বলো।", true);
+            } else {
+                setStatus("● Online");
+                continueConversation();
+            }
+        }, timeout);
         String elevenKey = pref(SettingsActivity.KEY_ELEVEN);
         String enginePref = pref(SettingsActivity.KEY_ENGINE);
         if (enginePref.isEmpty()) enginePref = "auto";
@@ -479,20 +532,35 @@ public class MainActivity extends Activity {
         if (useEleven && !elevenKey.isEmpty()) {
             VoiceOut.eleven(this, elevenKey, pref(SettingsActivity.KEY_VOICE), pitch,
                     Personality.effectiveRate(this), text,
-                    () -> runOnUiThread(() -> { speakingActive = false; setStatus("● Online"); continueConversation(); }),
-                    () -> runOnUiThread(() -> builtinSpeak(text)));
+                    () -> runOnUiThread(() -> {
+                        if (gen != speakGen) return;
+                        speakingActive = false;
+                        setStatus("● Online");
+                        continueConversation();
+                    }),
+                    () -> runOnUiThread(() -> {
+                        if (gen == speakGen) builtinSpeak(text);
+                    }));
         } else {
             builtinSpeak(text);
         }
     }
 
     private void builtinSpeak(String text) {
-        if (tts != null) {
+        if (tts != null && ttsReady) {
             VoiceOut.applyFemaleVoice(tts);
             tts.setPitch(Math.max(1.15f, Personality.effectivePitch(this) / 100f));
             tts.setSpeechRate(Personality.effectiveRate(this));
-            tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "nova");
+            int r = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null,
+                    "nova_" + speakGen);
+            if (r == TextToSpeech.ERROR) {
+                speakingActive = false;
+                addBubble("গলা চালু হচ্ছে না — উত্তরটা লিখে দিলাম। "
+                        + "আবার বলো, আমি শুনছি।", false);
+                continueConversation();
+            }
         } else {
+            // No working voice: never hang silently, reopen the mic.
             speakingActive = false;
             continueConversation();
         }
@@ -502,6 +570,7 @@ public class MainActivity extends Activity {
     private void stopVoiceSession() {
         voiceSession = false;
         voiceActive = false;
+        pendingWakeListen = false;
         if (inAppRecognizer != null) {
             try { inAppRecognizer.cancel(); } catch (Exception ignored) { }
         }
@@ -512,7 +581,28 @@ public class MainActivity extends Activity {
     private void continueConversation() {
         if (AppControl.isBusy() || BigTaskEngine.isBusy()) {
             // Multi-step app task still running: wait, don't fight for mic.
-            chatScroll.postDelayed(this::continueConversation, 2000);
+            // v4.2 watchdog: never wait forever on a stuck busy flag.
+            busyWaitRounds++;
+            if (busyWaitRounds > 300) {
+                busyWaitRounds = 0;
+                addBubble("কাজটা অনেকক্ষণ ধরে আটকে আছে মনে হচ্ছে — "
+                        + "আমি আবার শুনছি। থামাতে বলো: থামো", false);
+            } else {
+                chatScroll.postDelayed(this::continueConversation, 2000);
+                return;
+            }
+        } else {
+            busyWaitRounds = 0;
+        }
+        // v4.2: after "Hey Nova" -> "বলো", mic opens even if the
+        // continuous-voice toggle is off.
+        if (pendingWakeListen && resumed && !speakingActive && !asleep) {
+            pendingWakeListen = false;
+            voiceSession = true;
+            convoBusy = true;
+            voiceActive = true;
+            WakeWordService.setAppBusy(true);
+            chatScroll.postDelayed(() -> { convoBusy = false; startVoiceInput(); }, 350);
             return;
         }
         if (!resumed) {
@@ -520,6 +610,7 @@ public class MainActivity extends Activity {
             // background "Hey Nova" listening.
             voiceSession = false;
             voiceActive = false;
+            pendingWakeListen = false;
             if (!speakingActive) WakeWordService.setAppBusy(false);
             return;
         }
@@ -543,7 +634,11 @@ public class MainActivity extends Activity {
             asleep = true;
             WakeWordService.stop(this);
             addBubble(raw, true);
-            reply("ঠিক আছে, ঘুমাচ্ছি। Background listening-ও বন্ধ। আবার চালু করতে Settings-এ toggle on করো।");
+            // v4.2: always leave a clear way back (no one-way trap).
+            reply("ঠিক আছে, ঘুমাচ্ছি। Background listening বন্ধ হলো, "
+                    + "তাই বাইরে থেকে Hey Nova শুনব না। আবার জাগাতে "
+                    + "NOVA app খুলে আমাকে ডাকো, বা Menu → Hands-free "
+                    + "control থেকে Background listening চালু করো।");
             return;
         }
         if (asleep) {
@@ -551,15 +646,22 @@ public class MainActivity extends Activity {
                     || cmd.contains("হে নোভা") || cmd.contains("নোভা") || cmd.contains("nova")) {
                 asleep = false;
                 addBubble(raw, true);
-                reply("জেগে গেছি! বলো, কী করতে হবে?");
+                // v4.2: waking by name also restores background listening.
+                WakeWordService.setEnabled(this, true);
+                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                        == PackageManager.PERMISSION_GRANTED
+                        && !WakeWordService.isRunning()) {
+                    WakeWordService.start(this);
+                }
+                reply("জেগে গেছি! Background listening-ও আবার চালু "
+                        + "করলাম। বলো, কী করতে হবে?");
             }
             return;
         }
 
-        // v3.8: stop words end the always-on voice session.
-        if (cmd.equals("থামো") || cmd.contains("বন্ধ করো")
-                || cmd.contains("কথা শেষ") || cmd.contains("bye nova")
-                || cmd.contains("ভয়েস বন্ধ") || cmd.equals("stop")) {
+        // v4.2: only a BARE stop phrase ends the voice session.
+        // "টর্চ বন্ধ করো" / "গান বন্ধ করো" must reach their handler.
+        if (VoiceSafety.isStopPhrase(raw)) {
             addBubble(raw, true);
             voiceSession = false;
             NovaAccessibilityService.cancelTask();
@@ -574,7 +676,35 @@ public class MainActivity extends Activity {
         addBubble(raw, true);
 
         // v3.7: App Control — work inside other apps (Accessibility)
+        // (pending confirmations/dictation are checked inside first)
         if (AppControl.handle(this, raw, this::reply)) return;
+
+        // v4.2: repeat last reply / speech rate
+        if (containsAny(cmd, "আবার বলো", "আবার শোনাও", "repeat",
+                "কী বললে", "কি বললে")) {
+            if (lastSpoken.isEmpty()) {
+                reply("আগে তো কিছু বলিনি। বলো, কী করতে হবে?");
+            } else {
+                addBubble(lastSpoken, false);
+                speak(lastSpoken);
+            }
+            return;
+        }
+        if (SharedCommands.handleRate(this, raw, this::reply)) return;
+
+        // v4.2: screenshot + explain without Md picking the file
+        if (containsAny(cmd, "screenshot বুঝিয়ে", "স্ক্রিনশট বুঝিয়ে",
+                "screenshot বোঝাও", "স্ক্রিনশট বোঝাও",
+                "screenshot explain")) {
+            explainScreenshotNow();
+            return;
+        }
+
+        // v4.2: media / torch / volume / lock / screenshot
+        if (DeviceControl.handle(this, raw, this::reply)) {
+            torchOn = DeviceControl.isTorchOn();
+            return;
+        }
 
         if (handleV2Command(raw, cmd)) return;
 
@@ -1003,6 +1133,7 @@ public class MainActivity extends Activity {
                     if (which == 0) takePhoto();
                     else pickPhoto();
                 })
+                .setOnCancelListener(d -> continueConversation())
                 .show();
     }
 
@@ -1044,6 +1175,7 @@ public class MainActivity extends Activity {
                 .setItems(new String[]{"📷 ক্যামেরা দিয়ে ছবি তোলো", "🖼 গ্যালারি থেকে ছবি বাছো"}, (d, which) -> {
                     if (which == 0) takePhoto(); else pickPhoto();
                 })
+                .setOnCancelListener(d -> continueConversation())
                 .show();
     }
 
@@ -1053,7 +1185,88 @@ public class MainActivity extends Activity {
                 .setTitle("🖼 Screenshot বোঝা")
                 .setMessage("Screenshot বাছো — লেখা পড়ে বাংলায় বুঝিয়ে দেব। অন্য অ্যাপ থেকে screenshot Share করলেও হবে।")
                 .setItems(new String[]{"🖼 গ্যালারি থেকে screenshot বাছো"}, (d, which) -> pickPhoto())
+                .setOnCancelListener(d -> continueConversation())
                 .show();
+    }
+
+    /**
+     * v4.2: "screenshot বুঝিয়ে বলো" — NOVA takes the screenshot
+     * herself (Accessibility), reads the newest gallery image and
+     * explains it. Falls back to the picker when that is not
+     * possible (no অ্যাপ কন্ট্রোল / old Android / protected screen).
+     */
+    private void explainScreenshotNow() {
+        NovaAccessibilityService svc = NovaAccessibilityService.get();
+        if (android.os.Build.VERSION.SDK_INT < 28 || svc == null
+                || !NovaAccessibilityService.isEnabled(this)) {
+            addBubble("নিজে screenshot নিতে অ্যাপ কন্ট্রোল চালু লাগবে "
+                    + "(Menu → অ্যাপ কন্ট্রোল)। আপাতত screenshot-টা "
+                    + "বেছে দাও, বুঝিয়ে বলছি।", false);
+            startScreenshot();
+            return;
+        }
+        if (svc.isBankingApp()) {
+            reply("এটা ব্যাংক/টাকার অ্যাপ — এখানে screenshot নেব না, "
+                    + "পড়বও না।");
+            return;
+        }
+        String perm = android.os.Build.VERSION.SDK_INT >= 33
+                ? Manifest.permission.READ_MEDIA_IMAGES
+                : Manifest.permission.READ_EXTERNAL_STORAGE;
+        if (checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{perm}, 402);
+            reply("Screenshot পড়তে ছবির permission Allow করো, "
+                    + "তারপর আবার বলো: screenshot বুঝিয়ে বলো");
+            return;
+        }
+        boolean ok = svc.performGlobalAction(9);
+        if (!ok) {
+            addBubble("Screenshot নিতে পারলাম না — স্ক্রিনটা হয়তো "
+                    + "সুরক্ষিত। screenshot বেছে দাও, বুঝিয়ে বলছি।", false);
+            startScreenshot();
+            return;
+        }
+        NovaAccessibilityService.log(this, "Screenshot নিয়ে বুঝিয়ে বলছি");
+        reply("📸 Screenshot নিলাম, দেখে বুঝিয়ে বলছি...");
+        chatScroll.postDelayed(() -> {
+            Bitmap bmp = latestScreenshotBitmap();
+            if (bmp == null) {
+                addBubble("Screenshot-টা gallery-তে পেলাম না। "
+                        + "বেছে দাও, বুঝিয়ে বলছি।", false);
+                startScreenshot();
+                return;
+            }
+            imageMode = "screenshot";
+            analyzePhoto(bmp);
+        }, 2200);
+    }
+
+    /** Newest gallery image if it was added in the last 2 minutes. */
+    private Bitmap latestScreenshotBitmap() {
+        android.database.Cursor c = null;
+        try {
+            c = getContentResolver().query(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    new String[]{MediaStore.Images.Media._ID,
+                            MediaStore.Images.Media.DATE_ADDED},
+                    null, null,
+                    MediaStore.Images.Media.DATE_ADDED + " DESC");
+            if (c == null || !c.moveToFirst()) return null;
+            long added = c.getLong(1);
+            long nowSec = System.currentTimeMillis() / 1000;
+            if (nowSec - added > 120) return null;
+            Uri uri = Uri.withAppendedPath(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    String.valueOf(c.getLong(0)));
+            InputStream in = getContentResolver().openInputStream(uri);
+            Bitmap bmp = BitmapFactory.decodeStream(in);
+            if (in != null) in.close();
+            return bmp;
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (c != null) c.close();
+        }
     }
 
     private void analyzePhoto(Bitmap bmp) {
@@ -1114,6 +1327,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     addBubble("দুঃখিত, ছবিটা বুঝতে পারিনি। " + e.getMessage(), false);
                     setStatus("● Online");
+                    continueConversation(); // v4.2: mic reopens after error
                 });
             }
         }).start();
@@ -1172,6 +1386,10 @@ public class MainActivity extends Activity {
         voiceActive = true;
         WakeWordService.setAppBusy(true);
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            showPanel(listeningPanel);
+            TextView lt = findViewById(R.id.listenText);
+            if (lt != null) lt.setText("Mic permission Allow করো — "
+                    + "না হলে আমি শুনতে পারব না");
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 1);
             return;
         }
@@ -1233,7 +1451,15 @@ public class MainActivity extends Activity {
                 voiceActive = false;
                 voiceSession = false;
                 if (!resumed) WakeWordService.setAppBusy(false);
-                showPanel(homePanel);
+                if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                    // v4.2: say it plainly instead of silent death.
+                    reply("Mic permission বন্ধ আছে, তাই শুনতে পারছি না। "
+                            + "ফোনের Settings → Apps → NOVA AI → "
+                            + "Permissions → Microphone → Allow করো, "
+                            + "তারপর mic-এ চাপ দাও।");
+                } else {
+                    showPanel(homePanel);
+                }
             }
             public void onResults(Bundle results) {
                 voiceActive = false;
@@ -1324,6 +1550,12 @@ public class MainActivity extends Activity {
                 if (in != null) in.close();
             } catch (Exception ignored) { }
             analyzePhoto(bmp);
+        }
+        // v4.2: backing out of camera/gallery/file reopens the mic.
+        if ((requestCode == CAMERA_REQUEST || requestCode == PICK_REQUEST
+                || requestCode == FILE_REQUEST)
+                && resultCode != RESULT_OK) {
+            continueConversation();
         }
     }
 
@@ -1632,6 +1864,7 @@ public class MainActivity extends Activity {
                     .putBoolean(SettingsActivity.KEY_READ_ALOUD, false).apply();
             addBubble("🔇 ঠিক আছে, এখন থেকে উত্তর শুধু লিখে দেব, পড়ে শোনাব না। "
                     + "আবার চালু করতে বলো: পড়ে শোনাও চালু করো", false);
+            continueConversation(); // v4.2: mic reopens, voice stays on
             return true;
         }
         if (containsAny(cmd, "পড়ে শোনাও চালু", "পড়ে শোনাও চালু", "read aloud on")) {
@@ -2122,9 +2355,24 @@ public class MainActivity extends Activity {
                 if (voiceTyping) startVoiceTyping();
                 else startVoiceInput();
             } else {
+                // v4.2: clear Bengali explanation, never silence.
                 voiceActive = false;
+                voiceSession = false;
+                voiceTyping = false;
                 if (!resumed) WakeWordService.setAppBusy(false);
-                showPanel(homePanel);
+                reply("Mic permission Allow না করলে আমি শুনতে পারব না। "
+                        + "আবার mic-এ চাপ দিয়ে Allow করো, বা ফোনের "
+                        + "Settings → Apps → NOVA AI → Permissions → "
+                        + "Microphone থেকে Allow করো।");
+            }
+        }
+        if (requestCode == 402) {
+            if (grantResults.length > 0
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                explainScreenshotNow();
+            } else {
+                reply("ছবির permission ছাড়া screenshot পড়তে পারব না। "
+                        + "Allow করে আবার বলো: screenshot বুঝিয়ে বলো");
             }
         }
     }

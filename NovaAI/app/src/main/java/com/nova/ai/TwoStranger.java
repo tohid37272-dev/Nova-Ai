@@ -122,11 +122,28 @@ public class TwoStranger {
     }
 
     private static boolean isNo(String cmd) {
+        // v4.2: "করো না" / "পাঠাও না" too — checked before any yes.
         return cmd.equals("না") || cmd.startsWith("না ")
                 || cmd.startsWith("না,") || cmd.equals("থাক")
                 || cmd.equals("বাদ দাও") || cmd.equals("বাতিল")
                 || cmd.equals("cancel") || cmd.contains("পাঠিও না")
-                || cmd.contains("পাঠাবে না") || cmd.contains("বাতিল করো");
+                || cmd.contains("পাঠাবে না") || cmd.contains("বাতিল করো")
+                || cmd.contains("করো না") || cmd.contains("পাঠাও না")
+                || cmd.contains("করবে না") || cmd.contains("দিও না")
+                || cmd.contains("চাই না");
+    }
+
+
+    /**
+     * v4.2: while dictating, the words are the message itself —
+     * "তুমি এটা করো না" is text to write, not a cancel. Only a
+     * bare no cancels dictation.
+     */
+    private static boolean isDictationCancel(String cmd) {
+        return cmd.equals("না") || cmd.startsWith("না ")
+                || cmd.equals("থাক") || cmd.equals("বাদ দাও")
+                || cmd.equals("বাতিল") || cmd.equals("cancel")
+                || cmd.equals("করো না") || cmd.equals("পাঠাও না");
     }
 
     private static void replyMain(AppControl.Reply reply, String text) {
@@ -491,13 +508,13 @@ public class TwoStranger {
         String cmd = raw.toLowerCase(Locale.ROOT).trim();
 
         if (state == 3) {
-            if (any(cmd, "পাঠাও", "পাঠিয়ে দাও", "send", "হ্যাঁ", "হ্যা",
-                    "ঠিক আছে", "ok")) {
-                confirmSend(ctx, reply);
+            // v4.2: negation first — "পাঠাও না" must never send.
+            if (isNo(cmd) || VoiceSafety.hasNegation(raw)) {
+                discardDraft(ctx, reply);
                 return true;
             }
-            if (isNo(cmd)) {
-                discardDraft(ctx, reply);
+            if (VoiceSafety.isYes(raw)) {
+                confirmSend(ctx, reply);
                 return true;
             }
             if (any(cmd, "বদলে লিখো", "আবার লিখো", "বদলে দাও")) {
@@ -518,7 +535,7 @@ public class TwoStranger {
         }
 
         // state == 2: Md's next words are the message itself.
-        if (isNo(cmd)) {
+        if (isDictationCancel(cmd)) {
             cancelPending();
             reply.reply("ঠিক আছে, কিছু লিখলাম না।");
             return true;

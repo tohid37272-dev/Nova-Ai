@@ -79,6 +79,7 @@ public class SettingsActivity extends Activity {
     public static final String KEY_READ_ALOUD = "read_aloud";
     public static final String KEY_PRAYER_REMIND = "prayer_reminder";
     public static final String KEY_NOTIF_READER = "notification_reader";
+    public static final String KEY_RATE = "speech_rate_factor"; // v4.2 "আস্তে বলো" 0.5..1.6
     public static final String DEFAULT_MODEL = "gemini-2.5-flash";
     /** v3.6: models that still work. gemini-2.0-flash was shut down (404). */
     public static final String[] MODELS = {"gemini-2.5-flash", "gemini-2.5-flash-lite",

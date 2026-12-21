@@ -144,6 +144,11 @@ public class Personality {
     }
 
     public static float effectiveRate(Context ctx) {
-        return rateFactor(current(ctx));
+        // v4.2: Md's "আস্তে বলো / জোরে বলো" factor multiplies the mode.
+        float user = ctx.getSharedPreferences(
+                SettingsActivity.PREFS, Context.MODE_PRIVATE)
+                .getFloat(SettingsActivity.KEY_RATE, 1.0f);
+        return Math.max(0.4f, Math.min(1.8f,
+                rateFactor(current(ctx)) * user));
     }
 }
