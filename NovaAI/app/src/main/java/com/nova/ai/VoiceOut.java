@@ -40,6 +40,31 @@ public class VoiceOut {
             if (best != null) tts.setVoice(best);
         } catch (Exception ignored) { }
     }
+    /** v4.8: male counterpart for কণ্ঠ স্টুডিও personas. */
+    public static void applyMaleVoice(android.speech.tts.TextToSpeech tts) {
+        if (tts == null) return;
+        try {
+            java.util.Set<android.speech.tts.Voice> voices = tts.getVoices();
+            if (voices == null) return;
+            android.speech.tts.Voice best = null;
+            for (android.speech.tts.Voice v : voices) {
+                String n = v.getName() == null ? "" : v.getName().toLowerCase();
+                boolean male = n.contains("male") || n.contains("man")
+                        || n.contains("-m-") || n.contains("_m_")
+                        || n.contains("david") || n.contains("daniel");
+                if (male && !n.contains("female")) {
+                    if (best == null || v.getQuality() > best.getQuality()) best = v;
+                }
+            }
+            if (best != null) tts.setVoice(best);
+        } catch (Exception ignored) { }
+    }
+
+    /** v4.8: pick phone-TTS voice by persona gender. */
+    public static void applyGenderVoice(android.speech.tts.TextToSpeech tts, boolean female) {
+        if (female) applyFemaleVoice(tts); else applyMaleVoice(tts);
+    }
+
     private static MediaPlayer current;
     private static int generation = 0;
 

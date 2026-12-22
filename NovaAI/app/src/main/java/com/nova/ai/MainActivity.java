@@ -771,6 +771,9 @@ public class MainActivity extends Activity {
                 (command, r) -> routeCanonical(command, originVoice), this::hasAnyPending)) return;
         if (PowerCommands.handleStatus(this, raw, replyCb)) return;
 
+        // v4.8: কণ্ঠ স্টুডিও ("কণ্ঠ স্টুডিও খোলো", "রাফির গলা বাছো")
+        if (VoiceStudio.handle(this, raw, replyCb)) return;
+
         // v4.7: AI Video Generator ("ভিডিও বানাও <topic>")
         if (VideoGen.handle(this, raw, replyCb)) return;
 

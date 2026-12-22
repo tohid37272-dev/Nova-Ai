@@ -291,9 +291,12 @@ public class VideoMaker {
                     || lang == TextToSpeech.LANG_NOT_SUPPORTED) {
                 tts.setLanguage(Locale.US);
             }
-            VoiceOut.applyFemaleVoice(tts);
-            tts.setPitch(1.15f);
-            tts.setSpeechRate(0.98f);
+            // v4.8: narration uses the কণ্ঠ স্টুডিও persona voice.
+            VoiceOut.applyGenderVoice(tts, VoiceStudio.personaIsFemale(ctx));
+            tts.setPitch(Math.max(0.5f, Math.min(2.0f,
+                    VoiceStudio.personaPitchPercent(ctx) / 100f)));
+            tts.setSpeechRate(Math.max(0.5f, Math.min(1.6f,
+                    VoiceStudio.personaRate(ctx))));
 
             final CountDownLatch[] current = new CountDownLatch[1];
             tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {

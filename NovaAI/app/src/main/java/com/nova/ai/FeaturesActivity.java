@@ -308,7 +308,15 @@ public class FeaturesActivity extends Activity {
             {"📄", "ফাইল পড়ো", "file"},
         };
         addGrid(box, moved, false);
-        TextView h47 = label("নতুন power (v4.7)", 16, 0xFFFF5A6A, true);
+        TextView h48 = label("নতুন power (v4.8)", 16, 0xFFFF5A6A, true);
+        h48.setPadding(0, dp(18), 0, 0);
+        box.addView(h48);
+        String[][] fresh48 = {
+            {"🎙", "কণ্ঠ স্টুডিও", "voicestudio"},
+            {"🗂", "জমা (তৈরি ফাইল)", "studiojoma"},
+        };
+        addGrid(box, fresh48, true);
+        TextView h47 = label("আগের power (v4.7)", 16, 0xFFFF5A6A, true);
         h47.setPadding(0, dp(18), 0, 0);
         box.addView(h47);
         String[][] fresh47 = {
@@ -463,6 +471,15 @@ public class FeaturesActivity extends Activity {
                 Intent vi = new Intent(this, VideoGenActivity.class);
                 vi.putExtra("history_only", true);
                 startActivity(vi);
+                break;
+            }
+            case "voicestudio":
+                startActivity(new Intent(this, VoiceStudioActivity.class));
+                break;
+            case "studiojoma": {
+                Intent si = new Intent(this, VoiceStudioActivity.class);
+                si.putExtra("screen", "joma");
+                startActivity(si);
                 break;
             }
             case "screen": openMainAction("screen"); break;

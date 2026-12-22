@@ -33,6 +33,8 @@ public class Store {
     public static final String COMMAND_ROUTINES = "command_routines"; // v4.6, exportable
     public static final String VOICE_NOTES = "voice_notes"; // v4.6 metadata only; audio never exported
     public static final String VIDEOS = "generated_videos"; // v4.7 metadata only; files in Movies/NOVA
+    public static final String VOICE_CUSTOM = "voice_custom"; // v4.8 cloned/designed voices (never exported)
+    public static final String STUDIO_FILES = "studio_files"; // v4.8 জমা metadata (never exported)
     private static final Object LOCK = new Object();
     private static long lastId = 0;
     public static long newId() { synchronized (LOCK) { long n=System.currentTimeMillis(); lastId=Math.max(n,lastId+1); return lastId; } }
