@@ -2,7 +2,15 @@ package com.nova.ai;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
+import android.media.AudioManager;
+import android.media.Ringtone;
+import android.media.RingtoneManager;
 import android.net.Uri;
+import android.os.BatteryManager;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.StatFs;
 import android.provider.AlarmClock;
 
 import org.json.JSONArray;
@@ -33,9 +41,110 @@ public class PowerCommands {
     private static String pendingDeleteKey = "";
     private static int pendingDeleteIndex = -1;
     private static String pendingDeleteLabel = "";
+    private static long pendingDeleteId = -1;
+    private static long pendingDeleteAt = 0;
+    private static Ringtone findRing;
+    private static int savedAlarmVolume = -1;
+    private static Handler ringHandler;
+    private static Handler ringHandler() { if (ringHandler == null) ringHandler = new Handler(Looper.getMainLooper()); return ringHandler; }
 
     public static boolean hasPendingDelete() {
+        if (pendingDeleteIndex >= 0
+                && System.currentTimeMillis() - pendingDeleteAt > 120000) cancelPending();
         return pendingDeleteIndex >= 0;
+    }
+
+    public static String batteryStorageText(Context ctx) {
+        Intent b = ctx.registerReceiver(null,
+                new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        int level = -1; boolean charging = false;
+        if (b != null) {
+            int raw = b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+            int scale = b.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
+            if (raw >= 0 && scale > 0) level = Math.round(raw * 100f / scale);
+            int st = b.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+            charging = st == BatteryManager.BATTERY_STATUS_CHARGING
+                    || st == BatteryManager.BATTERY_STATUS_FULL;
+        }
+        String storage = "";
+        try {
+            StatFs fs = new StatFs(ctx.getFilesDir().getAbsolutePath());
+            double free = fs.getAvailableBytes() / 1073741824.0;
+            double total = fs.getTotalBytes() / 1073741824.0;
+            storage = String.format(Locale.US,
+                    " Storage ফাঁকা %.1f GB, মোট %.1f GB।", free, total);
+        } catch (Exception ignored) { }
+        return (level >= 0 ? "ব্যাটারি " + level + "%"
+                + (charging ? ", চার্জ হচ্ছে।" : ", চার্জ হচ্ছে না।")
+                : "ব্যাটারির তথ্য পেলাম না।") + storage;
+    }
+
+    public static void stopFindRing(Context ctx) {
+        if (ringHandler != null) ringHandler.removeCallbacksAndMessages(null);
+        try { if (findRing != null) findRing.stop(); } catch (Exception ignored) { }
+        findRing = null;
+        if (savedAlarmVolume >= 0) {
+            try {
+                AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+                if (am != null) am.setStreamVolume(AudioManager.STREAM_ALARM,
+                        savedAlarmVolume, 0);
+            } catch (Exception ignored) { }
+            savedAlarmVolume = -1;
+        }
+    }
+
+    public static String startFindRing(Context ctx) {
+        stopFindRing(ctx);
+        try {
+            AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+            if (am != null) {
+                savedAlarmVolume = am.getStreamVolume(AudioManager.STREAM_ALARM);
+                am.setStreamVolume(AudioManager.STREAM_ALARM,
+                        am.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0);
+            }
+            Uri uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+            if (uri == null) uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
+            findRing = RingtoneManager.getRingtone(ctx, uri);
+            if (findRing == null) return "দুঃখিত, ring বাজাতে পারলাম না।";
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                findRing.setAudioAttributes(new android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_ALARM)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build());
+            }
+            findRing.play();
+            final Context app = ctx.getApplicationContext();
+            ringHandler().postDelayed(() -> stopFindRing(app), 30000);
+            return "🔔 ফোন বাজাচ্ছি ৩০ সেকেন্ড। থামাতে বলো: ring বন্ধ করো";
+        } catch (Exception e) {
+            stopFindRing(ctx);
+            return "দুঃখিত, ring বাজাতে পারলাম না।";
+        }
+    }
+
+    /** v4.6 extra: battery/storage status + find-my-phone ring. */
+    public static boolean handleStatus(Context ctx, String raw,
+                                       AppControl.Reply reply) {
+        if (raw == null) return false;
+        String cmd = raw.toLowerCase(Locale.ROOT).trim();
+        if (any(cmd, "ring বন্ধ", "বাজানো বন্ধ", "stop ring", "ring থামাও")) {
+            stopFindRing(ctx);
+            reply.reply("🔕 Ring বন্ধ করলাম।");
+            return true;
+        }
+        if (any(cmd, "ফোন খুঁজে দাও", "আমার ফোন কোথায়", "find my phone",
+                "ফোন বাজাও", "ring বাজাও")
+                && !cmd.contains("না")) {
+            reply.reply(startFindRing(ctx));
+            return true;
+        }
+        if (any(cmd, "ব্যাটারি আর storage", "ব্যাটারি ও storage",
+                "storage কত", "স্টোরেজ কত", "জায়গা কত ফাঁকা",
+                "storage বলো", "স্টোরেজ বলো", "ফোনের অবস্থা বলো")) {
+            reply.reply(batteryStorageText(ctx));
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -65,6 +174,8 @@ public class PowerCommands {
         pendingDeleteKey = "";
         pendingDeleteIndex = -1;
         pendingDeleteLabel = "";
+        pendingDeleteId = -1;
+        pendingDeleteAt = 0;
     }
 
     private static boolean any(String cmd, String... words) {
@@ -85,7 +196,7 @@ public class PowerCommands {
     /** Bengali/English number words for timer/list positions. */
     public static int parseNumberWord(String cmd) {
         String en = bnToEn(cmd);
-        Matcher m = Pattern.compile("\\d+").matcher(en);
+        Matcher m = Pattern.compile("\\d{1,6}").matcher(en);
         if (m.find()) {
             try { return Integer.parseInt(m.group()); }
             catch (Exception ignored) { }
@@ -98,8 +209,10 @@ public class PowerCommands {
             {"one", "1"}, {"two", "2"}, {"three", "3"},
             {"five", "5"}, {"ten", "10"},
         };
+        java.util.Set<String> tokens = new java.util.HashSet<>(
+                java.util.Arrays.asList(cmd.split("[\\s,।?!]+")));
         for (String[] w : words) {
-            if (cmd.contains(w[0])) return Integer.parseInt(w[1]);
+            if (tokens.contains(w[0])) return Integer.parseInt(w[1]);
         }
         return -1;
     }
@@ -122,7 +235,11 @@ public class PowerCommands {
                 || cmd.startsWith("when ") || cmd.startsWith("where ")) {
             return false;
         }
-        if (any(cmd, "তারপর", "এরপর", " then ", "তার পরে")) {
+        if (any(cmd, "গল্প", "story", "কবিতা", "লিখে দাও গল্প")) return false;
+        if (any(cmd, "তারপর", "এরপর", " then ", "তার পরে")
+                && any(cmd, "খোলো", "খুলো", "open", "চালাও", "পাঠাও",
+                        "লেখো", "খুঁজো", "search", "সার্চ", "দেখাও",
+                        "বানাও", "যোগ করো", "করে দাও")) {
             return true;
         }
         String[] verbs = {"খুলে", "খোলো", "খুলো", "open", "search",
@@ -156,15 +273,18 @@ public class PowerCommands {
         String cmd = raw.toLowerCase(Locale.ROOT).trim();
 
         // --- pending delete confirmation (negation first) ---
-        if (pendingDeleteIndex >= 0) {
+        if (hasPendingDelete()) {
             if (VoiceSafety.isNo(raw) || VoiceSafety.isStopPhrase(raw)) {
                 cancelPending();
                 reply.reply("বাতিল করলাম, মুছিনি।");
                 return true;
             }
             if (VoiceSafety.isYes(raw)) {
-                Store.removeAt(ctx, pendingDeleteKey,
-                        pendingDeleteIndex);
+                if (pendingDeleteId > 0) {
+                    Store.removeById(ctx, pendingDeleteKey, pendingDeleteId);
+                } else {
+                    Store.removeAt(ctx, pendingDeleteKey, pendingDeleteIndex);
+                }
                 String label = pendingDeleteLabel;
                 cancelPending();
                 reply.reply("🗑 মুছে দিলাম: " + label);
@@ -219,8 +339,7 @@ public class PowerCommands {
                 JSONObject o = arr.optJSONObject(i);
                 if (o != null && !what.isEmpty()
                         && o.optString("text").contains(what)) {
-                    askDelete(Store.LISTS, i, o.optString("text"),
-                            reply);
+                    askDelete(Store.LISTS, i, o.optLong("id"), o.optString("text"), reply);
                     return true;
                 }
             }
@@ -269,7 +388,7 @@ public class PowerCommands {
             }
             int last = arr.length() - 1;
             JSONObject o = arr.optJSONObject(last);
-            askDelete(Store.NOTES, last,
+            askDelete(Store.NOTES, last, o == null ? -1 : o.optLong("id"),
                     o == null ? "শেষ নোট" : o.optString("text"), reply);
             return true;
         }
@@ -322,7 +441,7 @@ public class PowerCommands {
             int n = parseNumberWord(cmd);
             boolean seconds = any(cmd, "সেকেন্ড", "second");
             boolean hours = any(cmd, "ঘণ্টা", "ঘন্টা", "hour");
-            if (n <= 0) {
+            if (n <= 0 || n > 1440) {
                 reply.reply("কত মিনিটের timer দেব? বলো: "
                         + "৫ মিনিটের timer দাও");
                 return true;
@@ -414,11 +533,13 @@ public class PowerCommands {
         return false;
     }
 
-    private static void askDelete(String key, int index, String label,
+    private static void askDelete(String key, int index, long id, String label,
                                   AppControl.Reply reply) {
         pendingDeleteKey = key;
         pendingDeleteIndex = index;
         pendingDeleteLabel = label;
+        pendingDeleteId = id;
+        pendingDeleteAt = System.currentTimeMillis();
         reply.reply("⚠ \"" + label + "\" মুছে দেব? বলো: হ্যাঁ / না");
     }
 

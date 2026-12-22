@@ -41,6 +41,7 @@ public class VoiceOut {
         } catch (Exception ignored) { }
     }
     private static MediaPlayer current;
+    private static int generation = 0;
 
     public interface Done { void run(); }
 
@@ -51,8 +52,12 @@ public class VoiceOut {
     /** v3.4: pitch + speed (personality voice style). */
     public static void eleven(Context ctx, String apiKey, String voiceId, int pitchPercent,
                               float speed, String text, Done onDone, Done onFail) {
-        final String spoken = text.length() > 500 ? text.substring(0, 500) : text;
-        final String vid = (voiceId == null || voiceId.isEmpty()) ? DEFAULT_VOICE_ID : voiceId;
+        final String safeText = text == null ? "" : text;
+        if (safeText.trim().isEmpty() || apiKey == null || apiKey.trim().isEmpty()) { if (onFail != null) onFail.run(); return; }
+        final String spoken = safeText.length() > 500 ? safeText.substring(0, 500) : safeText;
+        final int gen = ++generation;
+        final String vidRaw = (voiceId == null || voiceId.trim().isEmpty()) ? DEFAULT_VOICE_ID : voiceId.trim();
+        final String vid = vidRaw.matches("[A-Za-z0-9_-]{3,80}") ? vidRaw : DEFAULT_VOICE_ID;
         new Thread(() -> {
             try {
                 URL url = new URL("https://api.elevenlabs.io/v1/text-to-speech/" + vid + "?output_format=mp3_44100_128");
@@ -61,6 +66,8 @@ public class VoiceOut {
                 conn.setRequestProperty("xi-api-key", apiKey);
                 conn.setRequestProperty("Content-Type", "application/json");
                 conn.setDoOutput(true);
+                conn.setConnectTimeout(12000);
+                conn.setReadTimeout(30000);
                 JSONObject body = new JSONObject()
                         .put("text", spoken)
                         .put("model_id", "eleven_multilingual_v2")
@@ -69,22 +76,27 @@ public class VoiceOut {
                 os.write(body.toString().getBytes("UTF-8"));
                 os.close();
                 if (conn.getResponseCode() != 200) throw new Exception("ElevenLabs " + conn.getResponseCode());
-                File out = new File(ctx.getCacheDir(), "nova_reply.mp3");
+                File out = File.createTempFile("nova_reply_", ".mp3", ctx.getCacheDir());
                 InputStream in = conn.getInputStream();
                 FileOutputStream fos = new FileOutputStream(out);
                 byte[] buf = new byte[8192];
                 int n;
-                while ((n = in.read(buf)) > 0) fos.write(buf, 0, n);
+                long total = 0;
+                while ((n = in.read(buf)) > 0) { total += n; if (total > 8_000_000) throw new Exception("voice too large"); fos.write(buf, 0, n); }
                 fos.close();
                 in.close();
+                conn.disconnect();
+                if (gen != generation) { out.delete(); return; }
 
                 android.os.Handler main = new android.os.Handler(ctx.getMainLooper());
                 main.post(() -> {
                     try {
-                        stop();
+                        if (gen != generation) { out.delete(); return; }
+                        stopPlayer();
                         current = new MediaPlayer();
                         current.setDataSource(out.getAbsolutePath());
                         current.setOnPreparedListener(mp -> {
+                            if (gen != generation) { try { mp.release(); } catch (Exception ignored) { } out.delete(); return; }
                             try {
                                 PlaybackParams pp = new PlaybackParams();
                                 pp.setPitch(pitchPercent / 100f);
@@ -93,7 +105,8 @@ public class VoiceOut {
                             } catch (Exception ignored) { }
                             mp.start();
                         });
-                        current.setOnCompletionListener(mp -> { stop(); if (onDone != null) onDone.run(); });
+                        current.setOnCompletionListener(mp -> { if (gen == generation) { stopPlayer(); out.delete(); if (onDone != null) onDone.run(); } });
+                        current.setOnErrorListener((mp, what, extra) -> { if (gen == generation) { stopPlayer(); out.delete(); if (onFail != null) onFail.run(); } return true; });
                         current.prepareAsync();
                     } catch (Exception e) { if (onFail != null) onFail.run(); }
                 });
@@ -103,9 +116,17 @@ public class VoiceOut {
         }).start();
     }
 
-    public static void stop() {
+    private static void stopPlayer() {
         try {
-            if (current != null) { current.stop(); current.release(); current = null; }
+            if (current != null) {
+                try { current.stop(); } catch (Exception ignored) { }
+                current.release(); current = null;
+            }
         } catch (Exception ignored) { }
+    }
+
+    public static void stop() {
+        generation++;
+        stopPlayer();
     }
 }

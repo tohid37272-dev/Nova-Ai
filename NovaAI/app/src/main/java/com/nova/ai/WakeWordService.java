@@ -275,6 +275,7 @@ public class WakeWordService extends Service implements RecognitionListener {
     @Override
     public void onDestroy() {
         running = false;
+        handler.removeCallbacksAndMessages(null);
         stopListeningLoop();
         if (recognizer != null) {
             try { recognizer.destroy(); } catch (Exception ignored) { }
@@ -413,14 +414,27 @@ public class WakeWordService extends Service implements RecognitionListener {
         for (String r : results) {
             if (r == null) continue;
             String s = r.toLowerCase(Locale.ROOT).trim();
-            if (s.contains("sleep nova") || s.contains("ঘুমাও")) {
+            if (s.equals("sleep nova") || s.startsWith("sleep nova ")
+                    || s.equals("ঘুমাও") || s.equals("ঘুমাও নোভা")
+                    || s.equals("নোভা ঘুমাও")) {
                 handler.removeCallbacks(pendingWakeRunnable);
                 triggered = true;
                 onSleepPhrase();
                 return;
             }
             for (String phrase : WAKE_PHRASES) {
-                int idx = s.indexOf(phrase);
+                int idx = -1;
+                int from = 0;
+                while (true) {
+                    int hit = s.indexOf(phrase, from);
+                    if (hit < 0) break;
+                    boolean leftOk = hit == 0 || !Character.isLetterOrDigit(s.charAt(hit - 1));
+                    int end = hit + phrase.length();
+                    boolean rightOk = end >= s.length()
+                            || !Character.isLetterOrDigit(s.charAt(end));
+                    if (leftOk && rightOk) { idx = hit; break; }
+                    from = hit + 1;
+                }
                 if (idx < 0) continue;
                 String rest = r.substring(Math.min(r.length(),
                         idx + phrase.length())).trim();
@@ -444,7 +458,7 @@ public class WakeWordService extends Service implements RecognitionListener {
 
     private void onWakePhrase(String command) {
         // Pause our own loop; the app takes the mic for the command.
-        appBusy = true;
+        setAppBusy(true);
         stopListeningLoop();
         vibrateAndBeep();
 

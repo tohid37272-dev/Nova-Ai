@@ -144,21 +144,32 @@ public class NovaAccessibilityService extends AccessibilityService {
     public boolean isBankingApp() {
         String p = currentPackage().toLowerCase(Locale.ROOT);
         String[] bad = {"bank", "bkash", "nagad", "rocket", "upay", "paypal",
-                "paytm", "wallet", "finance", "binance", "coinbase"};
+                "paytm", "wallet", "binance", "coinbase", "dutchbangla",
+                "bracbank", "citybank", "islami", "ebl", "mtb", "ucb",
+                "trustbank", "pubali", "sonali", "janata", "agrani",
+                "wise", "revolut", "stripe", "crypto"};
         for (String b : bad) if (p.contains(b)) return true;
         return false;
     }
 
     public static boolean isDangerousText(String text) {
         if (text == null) return false;
-        String t = text.toLowerCase(Locale.ROOT);
-        String[] bad = {"send", "পাঠাও", "পাঠান", "pay", "payment", "টাকা পাঠা",
-                "delete", "মুছো", "মুছে", "confirm", "নিশ্চিত", "buy", "কিনো",
-                "কিনুন", "order", "অর্ডার", "logout", "log out", "uninstall",
-                "remove", "transfer", "withdraw", "cash out", "ক্যাশ আউট",
-                "install", "ইনস্টল", "subscribe", "সাবস্ক্রাইব"};
-        for (String b : bad) if (t.contains(b)) return true;
-        return false;
+        String t = " " + text.toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9\u0980-\u09FF]+", " ") + " ";
+        String[] bad = {"send", "pay", "payment", "delete", "confirm",
+                "buy", "order", "logout", "uninstall", "remove",
+                "transfer", "withdraw", "install", "subscribe", "post",
+                "publish", "share", "call", "allow", "grant", "accept",
+                "agree", "checkout", "book", "reserve", "download",
+                "continue", "next", "yes", "ok"};
+        for (String b : bad) if (t.contains(" " + b + " ")) return true;
+        String raw = text.toLowerCase(Locale.ROOT);
+        String[] bn = {"পাঠাও", "পাঠান", "টাকা পাঠা", "মুছো", "মুছে",
+                "নিশ্চিত", "কিনো", "কিনুন", "অর্ডার", "ক্যাশ আউট",
+                "ইনস্টল", "সাবস্ক্রাইব", "পোস্ট করো", "শেয়ার করো",
+                "কল করো", "অনুমতি দাও", "রাজি", "চালিয়ে যাও"};
+        for (String b : bn) if (raw.contains(b)) return true;
+        return raw.contains("log out") || raw.contains("cash out");
     }
 
     private boolean hasPasswordField(AccessibilityNodeInfo node, int depth) {
@@ -198,6 +209,9 @@ public class NovaAccessibilityService extends AccessibilityService {
         if (cs == null || out.size() >= max) return;
         String s = cs.toString().trim();
         if (s.length() < 2 || s.length() > 120) return;
+        if (MessageAssistant.isSensitive(currentPackage(), s)) {
+            s = "🔒 গোপন তথ্য (OTP/ব্যাংক) — পড়ছি না";
+        }
         if (!out.contains(s)) out.add(s);
     }
 
@@ -277,7 +291,8 @@ public class NovaAccessibilityService extends AccessibilityService {
         String label = node.getText() != null ? node.getText().toString()
                 : (node.getContentDescription() != null
                         ? node.getContentDescription().toString() : target);
-        if (!confirmed && (isDangerousText(label) || isDangerousText(target))) {
+        if (!confirmed && (isDangerousText(label) || isDangerousText(target)
+                || ancestorDangerous(node))) {
             return "dangerous";
         }
         boolean ok = clickNode(node);
@@ -295,6 +310,18 @@ public class NovaAccessibilityService extends AccessibilityService {
      * and chips are skipped, and the tap lands as a gesture on the
      * thumbnail area. Returns ok/notfound/banking.
      */
+    private boolean ancestorDangerous(AccessibilityNodeInfo node) {
+        AccessibilityNodeInfo n = node == null ? null : node.getParent();
+        for (int i = 0; i < 4 && n != null; i++) {
+            CharSequence t = n.getText();
+            CharSequence d = n.getContentDescription();
+            if ((t != null && isDangerousText(t.toString()))
+                    || (d != null && isDangerousText(d.toString()))) return true;
+            n = n.getParent();
+        }
+        return false;
+    }
+
     public String clickFirstResult() {
         if (isBankingApp()) return "banking";
         android.util.DisplayMetrics dm =
@@ -407,13 +434,13 @@ public class NovaAccessibilityService extends AccessibilityService {
         String existing = field.getText() == null ? "" : field.getText().toString();
         // Hint text sometimes shows as text; only append short real text.
         String value = (existing.isEmpty() || existing.length() > 80)
-                ? text : existing + text;
+                ? text : existing + (existing.endsWith(" ") ? "" : " ") + text;
         Bundle args = new Bundle();
         args.putCharSequence(
                 AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value);
         boolean ok = field.performAction(
                 AccessibilityNodeInfo.ACTION_SET_TEXT, args);
-        if (ok) log(this, "লিখলাম: " + text);
+        if (ok) log(this, "লিখলাম (" + (text == null ? 0 : text.length()) + " অক্ষর)");
         return ok ? "ok" : "nofield";
     }
 
@@ -445,7 +472,7 @@ public class NovaAccessibilityService extends AccessibilityService {
                 text);
         boolean ok = field.performAction(
                 AccessibilityNodeInfo.ACTION_SET_TEXT, args);
-        if (ok) log(this, "লিখলাম: " + text);
+        if (ok) log(this, "লিখলাম (" + (text == null ? 0 : text.length()) + " অক্ষর)");
         return ok ? "ok" : "nofield";
     }
 

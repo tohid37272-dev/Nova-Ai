@@ -59,7 +59,7 @@ public class FeaturesActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_hub);
-        screen = getIntent().getStringExtra("screen");
+        screen = savedInstanceState != null ? savedInstanceState.getString("screen") : getIntent().getStringExtra("screen");
         if (screen == null) screen = "menu";
         root = findViewById(R.id.hubRoot);
         tts = new TextToSpeech(this, s -> {
@@ -70,6 +70,14 @@ public class FeaturesActivity extends Activity {
         build();
     }
 
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out); out.putString("screen", screen);
+    }
+    @Override public void onBackPressed() {
+        if (!"menu".equals(screen)) { screen = "menu"; build(); }
+        else super.onBackPressed();
+    }
+
     @Override
     public void onRequestPermissionsResult(int requestCode,
                                            String[] permissions,
@@ -77,7 +85,7 @@ public class FeaturesActivity extends Activity {
         super.onRequestPermissionsResult(requestCode, permissions,
                 grantResults);
         // v4.3: refresh permission status after Allow/deny.
-        if ("handsfree".equals(screen) || "setup".equals(screen)) build();
+        if ("handsfree".equals(screen) || "setup".equals(screen) || "voicenotes".equals(screen)) build();
     }
 
     @Override
@@ -86,7 +94,8 @@ public class FeaturesActivity extends Activity {
         // Back from phone Accessibility settings: refresh on/off status.
         if ("appcontrol".equals(screen) || "messages".equals(screen)
                 || "twostranger".equals(screen)
-                || "handsfree".equals(screen)
+                || "handsfree".equals(screen) || "voicenotes".equals(screen)
+                || "commandroutines".equals(screen) || "smart".equals(screen)
                 || "setup".equals(screen)) build();
     }
 
@@ -142,6 +151,9 @@ public class FeaturesActivity extends Activity {
             case "twostranger": return "👋 Two Stranger চ্যাট";
             case "handsfree": return "🎙 Hands-free control";
             case "setup": return "✅ Setup চেক";
+            case "voicenotes": return "🎙 Voice Notes";
+            case "commandroutines": return "🔁 Command Routines";
+            case "smart": return "🧠 Smart বোঝা + ফোনের অবস্থা";
             default: return "☰ Menu — সব Feature";
         }
     }
@@ -160,6 +172,9 @@ public class FeaturesActivity extends Activity {
             case "twostranger": return "NOVA সাহায্য করবে, পাঠানো তোমার অনুমতিতে";
             case "handsfree": return "মোবাইল না ধরে মুখে বলে গান, টর্চ, volume, lock";
             case "setup": return "কোন permission বাকি আছে, এক স্ক্রিনে";
+            case "voicenotes": return "রেকর্ড, শোনো, পড়ো — delete-এ অনুমতি লাগবে";
+            case "commandroutines": return "এক নামে অনেক কাজ পরপর";
+            case "smart": return "Gemini intent, battery/storage, find-my-phone";
             default: return "Tap করলেই খুলবে — voice বলতে হবে না";
         }
     }
@@ -215,6 +230,9 @@ public class FeaturesActivity extends Activity {
             case "twostranger": buildTwoStranger(box); break;
             case "handsfree": buildHandsFree(box); break;
             case "setup": buildSetup(box); break;
+            case "voicenotes": buildVoiceNotes(box); break;
+            case "commandroutines": buildCommandRoutines(box); break;
+            case "smart": buildSmart(box); break;
             default: buildMenu(box); break;
         }
     }
@@ -262,6 +280,7 @@ public class FeaturesActivity extends Activity {
         msgSend.setLayoutParams(new LinearLayout.LayoutParams(dp(46), dp(46)));
         msgSend.setOnClickListener(v -> {
             String t = msgInput.getText().toString().trim();
+            if (t.isEmpty()) { Toast.makeText(this, "আগে কিছু লেখো", Toast.LENGTH_SHORT).show(); return; }
             Intent i = new Intent(this, MainActivity.class);
             i.putExtra("nova_action", "message");
             i.putExtra("nova_message", t);
@@ -289,7 +308,17 @@ public class FeaturesActivity extends Activity {
             {"📄", "ফাইল পড়ো", "file"},
         };
         addGrid(box, moved, false);
-        TextView h45 = label("নতুন power (v4.5)", 16, 0xFFFF5A6A, true);
+        TextView h46 = label("নতুন power (v4.6)", 16, 0xFFFF5A6A, true);
+        h46.setPadding(0, dp(18), 0, 0);
+        box.addView(h46);
+        String[][] fresh46 = {
+            {"🎙", "Voice Notes", "voicenotes"},
+            {"🔁", "Command Routines", "commandroutines"},
+            {"🧠", "Smart বোঝা", "smart"},
+            {"🔔", "ফোন খুঁজে দাও / battery", "smart"},
+        };
+        addGrid(box, fresh46, true);
+        TextView h45 = label("আগের power (v4.5)", 16, 0xFFFF5A6A, true);
         h45.setPadding(0, dp(18), 0, 0);
         box.addView(h45);
         String[][] fresh45 = {
@@ -432,6 +461,96 @@ public class FeaturesActivity extends Activity {
         }
     }
 
+
+
+    private void buildVoiceNotes(LinearLayout box) {
+        TextView info = label("বলো: voice note রাখো। শেষ হলে থামো বলো, চুপ থাকলেও থামবে, সর্বোচ্চ ২ মিনিট। Audio শুধু এই ফোনে থাকে, export-এ যায় না।", 15, Color.WHITE, false);
+        info.setBackgroundResource(R.drawable.glass_card); info.setPadding(dp(16),dp(16),dp(16),dp(16)); box.addView(info);
+        Button rec = glassBtn(VoiceNotes.isRecording() ? "⏹ রেকর্ড থামিয়ে সেভ করো" : "🎙 নতুন voice note রেকর্ড করো");
+        rec.setOnClickListener(v -> {
+            if (VoiceNotes.isRecording()) { VoiceNotes.stopAndSave(this); }
+            else VoiceNotes.start(this, (state,msg,note) -> runOnUiThread(() -> {
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show(); build();
+            }));
+        });
+        box.addView(rec);
+        JSONArray arr = VoiceNotes.list(this);
+        if (arr.length()==0) box.addView(label("কোনো voice note নেই।",15,Color.WHITE,false));
+        for (int i=arr.length()-1;i>=0;i--) {
+            JSONObject o=arr.optJSONObject(i); if(o==null) continue;
+            final long id=o.optLong("id");
+            String tr=o.optString("transcript");
+            TextView card=label((tr.isEmpty()?o.optString("text"):tr)+"\n"+Math.max(1,o.optLong("durationMs")/1000)+" সেকেন্ড",15,Color.WHITE,false);
+            card.setBackgroundResource(R.drawable.glass_card); card.setPadding(dp(16),dp(14),dp(16),dp(14)); box.addView(card);
+            LinearLayout row=new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL);
+            Button play=glassBtn("▶ শোনো"); play.setLayoutParams(new LinearLayout.LayoutParams(0,dp(52),1f));
+            play.setOnClickListener(v->VoiceNotes.play(this,id,t->Toast.makeText(this,t,Toast.LENGTH_SHORT).show()));
+            Button read=glassBtn("📖 পড়ো"); read.setLayoutParams(new LinearLayout.LayoutParams(0,dp(52),1f));
+            read.setOnClickListener(v->{ if(tts!=null) tts.speak(tr.isEmpty()?"লেখা পাওয়া যায়নি":tr,TextToSpeech.QUEUE_FLUSH,null,"vn"); });
+            Button del=glassBtn("🗑 মুছো"); del.setLayoutParams(new LinearLayout.LayoutParams(0,dp(52),1f));
+            del.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Voice note মুছবে?")
+                .setMessage("Audio আর লেখা দুটোই মুছে যাবে।")
+                .setNegativeButton("না",null)
+                .setPositiveButton("হ্যাঁ, মুছো",(d,w)->{VoiceNotes.delete(this,id);build();}).show());
+            row.addView(play); row.addView(read); row.addView(del); box.addView(row);
+        }
+    }
+
+    private void buildCommandRoutines(LinearLayout box) {
+        TextView info=label("এক নামে সর্বোচ্চ ১০টা কাজ পরপর চলবে। প্রতিটা কাজ normal নিয়মে চলবে; পাঠানো/মোছার মতো কাজে তোমার অনুমতি লাগবেই। থামাতে বলো: থামো",15,Color.WHITE,false);
+        info.setBackgroundResource(R.drawable.glass_card); info.setPadding(dp(16),dp(16),dp(16),dp(16)); box.addView(info);
+        EditText name=field("Routine-এর নাম, যেমন: সকাল"); box.addView(name);
+        EditText steps=field("কাজগুলো ; দিয়ে আলাদা করো, যেমন: আবহাওয়া বলো; টর্চ জ্বালাও"); box.addView(steps);
+        Button create=glassBtn("🔁 Routine বানাও");
+        create.setOnClickListener(v->{
+            JSONObject made=CommandRoutines.create(this,name.getText().toString(),
+                    CommandRoutines.parseSteps(steps.getText().toString()));
+            Toast.makeText(this,made==null?"নাম আর অন্তত একটা কাজ দাও":"Routine বানালাম ✓",Toast.LENGTH_LONG).show();
+            if(made!=null) build();
+        }); box.addView(create);
+        JSONArray arr=CommandRoutines.list(this);
+        if(arr.length()==0) box.addView(label("কোনো command routine নেই।",15,Color.WHITE,false));
+        for(int i=0;i<arr.length();i++){
+            JSONObject o=arr.optJSONObject(i); if(o==null) continue;
+            final long id=o.optLong("id"); final JSONObject routine=o;
+            JSONArray st=o.optJSONArray("steps");
+            StringBuilder sb=new StringBuilder(o.optString("name")+"\n");
+            if(st!=null) for(int j=0;j<st.length();j++) sb.append(j+1).append(". ").append(st.optString(j)).append("\n");
+            TextView card=label(sb.toString().trim(),15,Color.WHITE,false);
+            card.setBackgroundResource(R.drawable.glass_card); card.setPadding(dp(16),dp(14),dp(16),dp(14)); box.addView(card);
+            LinearLayout row=new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL);
+            Button run=glassBtn("▶ চালাও"); run.setLayoutParams(new LinearLayout.LayoutParams(0,dp(52),1f));
+            run.setOnClickListener(v->{
+                Intent intent=new Intent(this,MainActivity.class);
+                intent.putExtra("nova_action","message");
+                intent.putExtra("nova_message","routine চালাও "+routine.optString("name"));
+                intent.setFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                startActivity(intent); finish();
+            });
+            Button del=glassBtn("🗑 মুছো"); del.setLayoutParams(new LinearLayout.LayoutParams(0,dp(52),1f));
+            del.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Routine মুছবে?")
+                .setMessage(routine.optString("name")).setNegativeButton("না",null)
+                .setPositiveButton("হ্যাঁ, মুছো",(d,w)->{CommandRoutines.deleteById(this,id);build();}).show());
+            row.addView(run); row.addView(del); box.addView(row);
+        }
+    }
+
+    private void buildSmart(LinearLayout box) {
+        String key=getSharedPreferences(SettingsActivity.PREFS,MODE_PRIVATE)
+                .getString(SettingsActivity.KEY_GEMINI,"");
+        TextView info=label((key!=null&&!key.trim().isEmpty()?"✅ Gemini key আছে — Smart বোঝা চালু।":"⛔ Gemini key নেই — Settings-এ key বসালে Smart বোঝা চালু হবে।")
+            +"\n\nLocal command না মিললে NOVA Gemini-কে শুধু fixed তালিকা থেকে intent বুঝতে বলবে: app খোলা, YouTube গান, call, SMS, note, reminder, timer, torch, volume, media, weather, news, big task। Call/SMS/মোছার মতো কাজে আগের মতোই তোমার হ্যাঁ লাগবে। অজানা কাজ Gemini বানাতে পারবে না।",15,Color.WHITE,false);
+        info.setBackgroundResource(R.drawable.glass_card); info.setPadding(dp(16),dp(16),dp(16),dp(16)); box.addView(info);
+        TextView status=label(PowerCommands.batteryStorageText(this),16,Color.WHITE,true);
+        status.setBackgroundResource(R.drawable.glass_card); status.setPadding(dp(16),dp(16),dp(16),dp(16)); box.addView(status);
+        Button refresh=glassBtn("🔋 Battery + storage আবার দেখো");
+        refresh.setOnClickListener(v->status.setText(PowerCommands.batteryStorageText(this))); box.addView(refresh);
+        Button ring=glassBtn("🔔 ফোন বাজাও (৩০ সেকেন্ড)");
+        ring.setOnClickListener(v->Toast.makeText(this,PowerCommands.startFindRing(this),Toast.LENGTH_LONG).show()); box.addView(ring);
+        Button stop=glassBtn("🔕 Ring বন্ধ করো");
+        stop.setOnClickListener(v->{PowerCommands.stopFindRing(this);Toast.makeText(this,"Ring বন্ধ করলাম",Toast.LENGTH_SHORT).show();}); box.addView(stop);
+        box.addView(label("Voice: ফোন খুঁজে দাও • ring বন্ধ করো • storage কত • ফোনের অবস্থা বলো",14,0xFFC9A3AB,false));
+    }
 
     // ---------- v4.2 Hands-free control ----------
     private void buildHandsFree(LinearLayout box) {
@@ -1098,7 +1217,7 @@ public class FeaturesActivity extends Activity {
             del.setOnClickListener(v -> new AlertDialog.Builder(this)
                     .setTitle("এই খরচ মুছবে?")
                     .setPositiveButton("মুছো", (d, w) -> {
-                        Store.removeAt(this, Store.EXPENSES, idx); build();
+                        Store.removeById(this, Store.EXPENSES, o.optLong("id")); build();
                     })
                     .setNegativeButton("না", null).show());
             item.addView(del);
@@ -1161,7 +1280,11 @@ public class FeaturesActivity extends Activity {
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             dlp.setMargins(dp(10), 0, 0, 0);
             del.setLayoutParams(dlp);
-            del.setOnClickListener(v -> { Store.removeAt(this, Store.POST_DRAFTS, idx); build(); });
+            del.setOnClickListener(v -> new AlertDialog.Builder(this)
+                    .setTitle("Draft মুছবে?").setNegativeButton("না", null)
+                    .setPositiveButton("হ্যাঁ, মুছো", (d,w) -> {
+                        Store.removeById(this, Store.POST_DRAFTS, o.optLong("id")); build();
+                    }).show());
             btns.addView(cp); btns.addView(del);
             item.addView(btns);
             box.addView(item);
@@ -1449,7 +1572,7 @@ public class FeaturesActivity extends Activity {
             int idI = c.getColumnIndexOrThrow(MediaStore.MediaColumns._ID);
             int nameI = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME);
             int sizeI = c.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE);
-            while (c.moveToNext()) {
+            while (c.moveToNext() && out.size() < 3000) {
                 long size = c.getLong(sizeI);
                 Uri item = Uri.withAppendedPath(uri, String.valueOf(c.getLong(idI)));
                 out.add(new String[]{c.getString(nameI), String.valueOf(size), item.toString()});
@@ -1681,10 +1804,7 @@ public class FeaturesActivity extends Activity {
                 MessageAssistant.askReply(this),
                 v -> sp.edit().putBoolean(
                         MessageAssistant.KEY_ASK_REPLY, v).apply());
-        msgCheck(box, "🛡 OTP/ব্যাংকের মেসেজ পড়ো না (নিরাপত্তা)",
-                MessageAssistant.maskOtp(this),
-                v -> sp.edit().putBoolean(
-                        MessageAssistant.KEY_MASK_OTP, v).apply());
+        box.addView(label("🛡 OTP/ব্যাংকের মেসেজ সবসময় গোপন থাকবে — বন্ধ করা যায় না", 15, Color.WHITE, false));
         msgCheck(box, "🌙 রাতে চুপ থাকো (রাত ১১টা – সকাল ৭টা, "
                         + "মেসেজ inbox-এ থাকবে)",
                 sp.getBoolean(MessageAssistant.KEY_QUIET_ON, false),

@@ -35,7 +35,10 @@ public class Weather {
         String name = o.optString("name", city);
         String country = o.optString("country", "");
         if (!country.isEmpty()) name += ", " + country;
-        return new Place(name, o.optDouble("latitude"), o.optDouble("longitude"));
+        double lat = o.optDouble("latitude", Double.NaN);
+        double lon = o.optDouble("longitude", Double.NaN);
+        if (Double.isNaN(lat) || Double.isNaN(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+        return new Place(name, lat, lon);
     }
 
     public static String forecastText(Place p) throws Exception {
@@ -91,11 +94,17 @@ public class Weather {
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
         conn.setConnectTimeout(15000);
         conn.setReadTimeout(20000);
+        int code = conn.getResponseCode();
+        if (code < 200 || code >= 300) throw new Exception("weather HTTP " + code);
         BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"));
         StringBuilder sb = new StringBuilder();
-        String line;
-        while ((line = br.readLine()) != null) sb.append(line);
+        char[] buf = new char[8192]; int n;
+        while ((n = br.read(buf)) > 0) {
+            sb.append(buf, 0, n);
+            if (sb.length() > 500000) { br.close(); throw new Exception("weather response too large"); }
+        }
         br.close();
+        conn.disconnect();
         return sb.toString();
     }
 }

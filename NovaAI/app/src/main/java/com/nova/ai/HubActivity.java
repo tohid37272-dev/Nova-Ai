@@ -295,7 +295,13 @@ public class HubActivity extends Activity {
             cb.setChecked(o.optBoolean("done"));
             cb.setButtonTintList(android.content.res.ColorStateList.valueOf(0xFFFF2B40));
             cb.setOnCheckedChangeListener((b, checked) -> {
-                Store.setDone(this, Store.TASKS, index, checked);
+                JSONArray all = Store.list(this, Store.TASKS);
+                for (int i = 0; i < all.length(); i++) {
+                    JSONObject it = all.optJSONObject(i);
+                    if (it != null && it.optLong("id") == o.optLong("id")) {
+                        Store.setDone(this, Store.TASKS, i, checked); break;
+                    }
+                }
                 refresh();
             });
             row.addView(cb);
@@ -334,22 +340,25 @@ public class HubActivity extends Activity {
         if (!screen.equals("history")) {
             TextView del = label("✕", 18, 0xFFFF5A6A, true);
             del.setPadding(dp(12), dp(6), dp(8), dp(6));
-            del.setOnClickListener(v -> {
-                if (screen.equals("reminders")) Reminders.cancel(this, o.optLong("id"));
-                Store.removeAt(this, storeKey(), index);
-                refresh();
-            });
+            del.setOnClickListener(v -> new AlertDialog.Builder(this)
+                    .setTitle("মুছে দেবে?").setMessage(o.optString("text"))
+                    .setNegativeButton("না", null)
+                    .setPositiveButton("হ্যাঁ, মুছো", (d, w) -> {
+                        if (screen.equals("reminders")) Reminders.cancel(this, o.optLong("id"));
+                        Store.removeById(this, storeKey(), o.optLong("id"));
+                        refresh();
+                    }).show());
             row.addView(del);
 
             // Tap to edit (notes / memory / tasks)
             if (!screen.equals("reminders")) {
-                row.setOnClickListener(v -> editDialog(index, o.optString("text")));
+                row.setOnClickListener(v -> editDialog(o.optLong("id"), o.optString("text")));
             }
         }
         return row;
     }
 
-    private void editDialog(final int index, String current) {
+    private void editDialog(final long id, String current) {
         EditText box = new EditText(this);
         box.setText(current);
         box.setSelection(current.length());
@@ -359,7 +368,13 @@ public class HubActivity extends Activity {
                 .setPositiveButton("সেভ", (d, w) -> {
                     String t = box.getText().toString().trim();
                     if (!t.isEmpty()) {
-                        Store.setText(this, storeKey(), index, t);
+                        JSONArray all = Store.list(this, storeKey());
+                        for (int i = 0; i < all.length(); i++) {
+                            JSONObject it = all.optJSONObject(i);
+                            if (it != null && it.optLong("id") == id) {
+                                Store.setText(this, storeKey(), i, t); break;
+                            }
+                        }
                         refresh();
                     }
                 })
@@ -467,7 +482,11 @@ public class HubActivity extends Activity {
             on.setOnCheckedChangeListener((b, checked) -> {
                 try {
                     JSONArray all = Store.list(this, Store.ROUTINES);
-                    JSONObject item = all.optJSONObject(index);
+                    JSONObject item = null;
+                    for (int j = 0; j < all.length(); j++) {
+                        JSONObject it = all.optJSONObject(j);
+                        if (it != null && it.optLong("id") == o.optLong("id")) item = it;
+                    }
                     if (item != null) {
                         item.put("enabled", checked);
                         Store.save(this, Store.ROUTINES, all);
@@ -486,13 +505,14 @@ public class HubActivity extends Activity {
             row.addView(tv);
             Button del = glassBtn("🗑");
             del.setLayoutParams(new LinearLayout.LayoutParams(dp(52), dp(48)));
-            del.setOnClickListener(v -> {
-                JSONArray all = Store.list(this, Store.ROUTINES);
-                JSONObject item = all.optJSONObject(index);
-                if (item != null) Routines.cancel(this, item);
-                Store.removeAt(this, Store.ROUTINES, index);
-                refreshRoutines();
-            });
+            del.setOnClickListener(v -> new AlertDialog.Builder(this)
+                    .setTitle("Routine মুছবে?").setMessage(o.optString("text"))
+                    .setNegativeButton("না", null)
+                    .setPositiveButton("হ্যাঁ, মুছো", (d, w) -> {
+                        Routines.cancel(this, o);
+                        Store.removeById(this, Store.ROUTINES, o.optLong("id"));
+                        refreshRoutines();
+                    }).show());
             row.addView(del);
             listBox.addView(row);
         }

@@ -42,7 +42,7 @@ public class PrayerTimes {
                         if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
                     } catch (Exception ignored) { }
                 }
-                if (best != null) return new double[]{best.getLatitude(), best.getLongitude()};
+                if (best != null && System.currentTimeMillis() - best.getTime() < 7L*24*3600000) return new double[]{best.getLatitude(), best.getLongitude()};
             }
         } catch (Exception ignored) { }
         return new double[]{DHAKA_LAT, DHAKA_LNG};
@@ -131,6 +131,14 @@ public class PrayerTimes {
         if (on) reschedule(ctx); else cancelAll(ctx);
     }
 
+    public static long[] tomorrow(Context ctx) {
+        double[] ll = location(ctx);
+        Calendar cal = Calendar.getInstance();
+        cal.add(Calendar.DAY_OF_MONTH, 1);
+        return compute(cal, ll[0], ll[1],
+                cal.getTimeZone().getOffset(cal.getTimeInMillis()) / 3600000.0);
+    }
+
     public static void reschedule(Context ctx) {
         if (!reminderOn(ctx)) return;
         cancelAll(ctx);
@@ -141,8 +149,14 @@ public class PrayerTimes {
         int[] idx = {0, 2, 3, 4, 5};
         for (int i : idx) {
             long at = times[i] - 10 * 60000L;
-            if (at <= now) continue;
-            PendingIntent pi = pending(ctx, i, NAMES[i], times[i]);
+            long waqt = times[i];
+            if (at <= now) {
+                // Arm tomorrow's same waqt (important after Isha -> Fajr).
+                waqt = tomorrow(ctx)[i];
+                at = waqt - 10 * 60000L;
+                if (at <= now) continue;
+            }
+            PendingIntent pi = pending(ctx, i, NAMES[i], waqt);
             try {
                 if (Build.VERSION.SDK_INT >= 31 && !am.canScheduleExactAlarms()) {
                     am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
@@ -181,6 +195,11 @@ public class PrayerTimes {
         for (int i = 0; i < 6; i++) {
             sb.append("\n").append(NAMES[i]).append(": ").append(f.format(new java.util.Date(t[i])));
             if (next < 0 && t[i] > now && i != 1) next = i;
+        }
+        if (next < 0) {
+            long[] tm = tomorrow(ctx);
+            sb.append("\n\nপরের ওয়াক্ত: আগামীকাল ফজর (")
+                    .append(f.format(new java.util.Date(tm[0]))).append(")");
         }
         if (next >= 0) {
             long mins = (t[next] - now) / 60000;

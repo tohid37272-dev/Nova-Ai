@@ -5,6 +5,8 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.os.BatteryManager;
+import android.os.Handler;
+import android.os.Looper;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -111,7 +113,9 @@ public class SharedCommands {
         if (MusicControl.handle(ctx, raw, reply)) return true;
         if (PowerCommands.handle(ctx, raw, reply)) return true;
         if (DeviceControl.handle(ctx, raw, reply)) return true;
+        if (PowerCommands.handleStatus(ctx, raw, reply)) return true;
         if (handleRate(ctx, raw, reply)) return true;
+        if (handleExtra(ctx, raw, cmd, reply)) return true;
 
         // --- briefing / time / date / battery ---
         if (any(cmd, "ব্রিফিং", "briefing")) {
@@ -276,11 +280,108 @@ public class SharedCommands {
         return false;
     }
 
+    /** Commands Voice Call previously missed: forget/translate/calc/email/clipboard/open app. */
+    private static boolean handleExtra(Context ctx, String raw, String cmd,
+                                       AppControl.Reply reply) {
+        if (any(cmd, "ভুলে যাও", "forget")) {
+            String what = stripCmd(raw, "ভুলে যাও", "forget that", "forget");
+            if (what.isEmpty()) { reply.reply("কী ভুলে যাব? বলো: ভুলে যাও ..."); return true; }
+            JSONArray arr = Store.list(ctx, Store.MEMORIES);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o != null && o.optString("text").toLowerCase(Locale.ROOT)
+                        .contains(what.toLowerCase(Locale.ROOT))) {
+                    Store.removeById(ctx, Store.MEMORIES, o.optLong("id"));
+                    reply.reply("ভুলে গেলাম: " + o.optString("text"));
+                    return true;
+                }
+            }
+            reply.reply("ওই কথাটা মনে রাখা নেই।");
+            return true;
+        }
+        if (cmd.contains("হিসাব") || cmd.matches(".*[0-9০-৯].*[+\\-*/x×÷].*")) {
+            String expr = raw.replaceAll("(?i)হিসাব করো|হিসাব|calculate|কত হয়|কত", " ").trim();
+            try {
+                double v = Calc.eval(expr);
+                reply.reply("🧮 " + expr + " = " + Calc.pretty(v)); return true;
+            } catch (Exception ignored) { }
+        }
+        if (any(cmd, "clipboard পড়ো", "কপি করা লেখা পড়ো", "clipboard বলো")) {
+            try {
+                android.content.ClipboardManager cm = (android.content.ClipboardManager)
+                        ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+                CharSequence t = cm != null && cm.hasPrimaryClip()
+                        && cm.getPrimaryClip().getItemCount() > 0
+                        ? cm.getPrimaryClip().getItemAt(0).coerceToText(ctx) : null;
+                if (t == null || t.toString().trim().isEmpty()) reply.reply("Clipboard খালি।");
+                else if (MessageAssistant.isSensitive("clipboard", t.toString()))
+                    reply.reply("Clipboard-এর লেখাটা গোপন মনে হচ্ছে, পড়ছি না।");
+                else reply.reply("📋 Clipboard: " + t.toString().trim());
+            } catch (Exception e) { reply.reply("Clipboard পড়তে পারলাম না।"); }
+            return true;
+        }
+        if (any(cmd, "email খোলো", "ইমেইল খোলো", "gmail খোলো")) {
+            return openPackage(ctx, "com.google.android.gm", "Gmail", reply);
+        }
+        // Generic "<app> খোলো/open" with exact label/token match only.
+        if ((cmd.contains("খোলো") || cmd.contains("খুলো") || cmd.contains(" open")
+                || cmd.startsWith("open ")) && !cmd.contains("না")
+                && !cmd.contains("?") && !IntentGuard.isYouTuberStatement(raw)) {
+            String name = raw.replaceAll("(?i)খোলো|খুলো|open|অ্যাপ|app|করো|please", " ")
+                    .replaceAll("\\s+", " ").trim();
+            if (name.length() >= 2) return openAppByName(ctx, name, reply);
+        }
+        return false;
+    }
+
+    private static boolean openPackage(Context ctx, String pkg, String label,
+                                       AppControl.Reply reply) {
+        try {
+            Intent i = ctx.getPackageManager().getLaunchIntentForPackage(pkg);
+            if (i == null) { reply.reply(label + " অ্যাপটা পেলাম না।"); return true; }
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+            reply.reply(label + " খুললাম।");
+        } catch (Exception e) { reply.reply(label + " খুলতে পারলাম না।"); }
+        return true;
+    }
+
+    public static boolean openAppByName(Context ctx, String name,
+                                        AppControl.Reply reply) {
+        String want = VoiceSafety.normalize(name);
+        try {
+            Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+            java.util.List<android.content.pm.ResolveInfo> apps =
+                    ctx.getPackageManager().queryIntentActivities(main, 0);
+            android.content.pm.ResolveInfo exact = null, token = null;
+            for (android.content.pm.ResolveInfo ri : apps) {
+                String label = String.valueOf(ri.loadLabel(ctx.getPackageManager()));
+                String norm = VoiceSafety.normalize(label);
+                if (norm.equals(want)) { exact = ri; break; }
+                if (token == null && (" " + norm + " ").contains(" " + want + " ")) token = ri;
+            }
+            android.content.pm.ResolveInfo pick = exact != null ? exact : token;
+            if (pick == null) {
+                reply.reply("'" + name + "' নামে অ্যাপ পেলাম না। ঠিক নামটা বলো।");
+                return true;
+            }
+            Intent i = ctx.getPackageManager()
+                    .getLaunchIntentForPackage(pick.activityInfo.packageName);
+            if (i == null) { reply.reply("অ্যাপটা খুলতে পারলাম না।"); return true; }
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            ctx.startActivity(i);
+            reply.reply(String.valueOf(pick.loadLabel(ctx.getPackageManager())) + " খুললাম।");
+        } catch (Exception e) { reply.reply("অ্যাপ খুলতে পারলাম না।"); }
+        return true;
+    }
+
     private static int batteryLevel(Context ctx) {
         Intent battery = ctx.registerReceiver(null,
                 new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
-        return battery != null
-                ? battery.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) : -1;
+        if (battery == null) return -1;
+        int level = battery.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+        int scale = battery.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
+        return level >= 0 && scale > 0 ? Math.round(level * 100f / scale) : -1;
     }
 
     public static String briefingText(Context ctx) {
@@ -314,12 +415,14 @@ public class SharedCommands {
     }
 
     private static void weather(Context ctx, String cmd,
-                                AppControl.Reply reply) {
+                                AppControl.Reply replyIn) {
+        AppControl.Reply reply = t -> new Handler(Looper.getMainLooper())
+                .post(() -> replyIn.reply(t));
         String city = cmd.replace("আবহাওয়া", "").replace("আবহাওয়া", "")
                 .replace("weather", "").replace("কেমন", "")
                 .replace("আজকের", "").replace("এখন", "")
                 .replace("বলো", "").replace("জানাও", "")
-                .replace("কি", "").replace("?", "").trim();
+                .replace(" কি ", " ").replace("?", "").trim();
         city = city.replaceAll("^(এর|তে|র)\\s+", "")
                 .replaceAll("\\s+(এর|তে|র)$", "").trim();
         final String c = city;
@@ -355,10 +458,12 @@ public class SharedCommands {
         String en = bnToEn(cmd);
         long when = -1;
         Matcher rel = Pattern.compile(
-                "(\\d+)\\s*(মিনিট|minute|min|ঘণ্টা|ঘন্টা|hour|সেকেন্ড|second)")
+                "(\\d{1,7})\\s*(মিনিট|minute|min|ঘণ্টা|ঘন্টা|hour|সেকেন্ড|second)")
                 .matcher(en);
         if (rel.find()) {
-            int n = Integer.parseInt(rel.group(1));
+            long nLong = Long.parseLong(rel.group(1));
+            if (nLong <= 0 || nLong > 525600) { reply.reply("Reminder-এর সময়টা ঠিক বুঝলাম না।"); return; }
+            int n = (int) nLong;
             String unit = rel.group(2);
             long mult = unit.contains("ঘ") || unit.contains("hour")
                     ? 3600000L
@@ -385,7 +490,7 @@ public class SharedCommands {
                 }
                 Calendar cal = Calendar.getInstance();
                 cal.set(Calendar.HOUR_OF_DAY, hh % 24);
-                cal.set(Calendar.MINUTE, mm);
+                cal.set(Calendar.MINUTE, Math.max(0, Math.min(59, mm)));
                 cal.set(Calendar.SECOND, 0);
                 if (any(en, "কালকে", "আগামীকাল", "tomorrow")
                         || cal.getTimeInMillis()

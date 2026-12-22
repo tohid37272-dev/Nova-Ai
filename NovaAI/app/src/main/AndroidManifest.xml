@@ -7,6 +7,8 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- v3.1: background listening ("Hey Nova" outside the app) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
@@ -56,7 +58,7 @@
     <application
         android:icon="@drawable/nova_icon"
         android:roundIcon="@drawable/nova_icon"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:label="NOVA AI"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:usesCleartextTraffic="false">
@@ -78,11 +80,16 @@
                 android:resource="@xml/shortcuts" />
         </activity>
 
-        <!-- v3.2: exported for widget/shortcuts/share-to-NOVA -->
+        <!-- v4.6: Main is internal; only ShareActivity is exported for SEND. -->
         <activity
             android:name=".MainActivity"
+            android:exported="false"
+            android:launchMode="singleTop" />
+        <activity
+            android:name=".ShareActivity"
             android:exported="true"
-            android:launchMode="singleTop">
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.NoDisplay">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

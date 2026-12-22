@@ -89,7 +89,7 @@ public class MessageAssistant {
     }
 
     public static boolean maskOtp(Context ctx) {
-        return prefs(ctx).getBoolean(KEY_MASK_OTP, true);
+        return true; // v4.6: OTP/bank masking can never be turned off.
     }
 
     public static boolean autoReplyOn(Context ctx) {
@@ -170,14 +170,25 @@ public class MessageAssistant {
 
     // ---------- sensitive (OTP / bank) ----------
     public static boolean isSensitive(String sender, String text) {
-        String s = ((sender == null ? "" : sender) + " "
-                + (text == null ? "" : text)).toLowerCase(Locale.ROOT);
+        String joined = (sender == null ? "" : sender) + " "
+                + (text == null ? "" : text);
+        StringBuilder norm = new StringBuilder();
+        for (char c : joined.toCharArray()) {
+            int i = "০১২৩৪৫৬৭৮৯".indexOf(c);
+            norm.append(i >= 0 ? (char) ('0' + i) : c);
+        }
+        String s = norm.toString().toLowerCase(Locale.ROOT);
         String[] words = {"otp", "one-time", "one time password",
                 "verification code", "verify code", "security code",
                 "password", "পাসওয়ার্ড", "গোপন কোড", "ভেরিফিকেশন",
                 "bkash", "বিকাশ", "nagad", "নগদ", "rocket", "রকেট",
                 "upay", "bank", "ব্যাংক", "balance", "ব্যালেন্স",
-                "cash out", "ক্যাশ আউট", "pin code", "পিন কোড"};
+                "cash out", "ক্যাশ আউট", "pin code", "পিন কোড",
+                "transaction", "debit", "credit", "withdraw", "deposit",
+                "লেনদেন", "টাকা কেটে", "টাকা জমা", "dutch-bangla", "dbbl",
+                "brac bank", "city bank", "islami bank", "sonali bank",
+                "janata bank", "agrani bank", "pubali bank", "trust bank",
+                "ucb", "ebl", "mtb", "wise", "revolut"};
         for (String w : words) if (s.contains(w)) return true;
         // A bare 4-8 digit code with "code/কোড" nearby.
         return (s.contains("code") || s.contains("কোড"))
@@ -249,6 +260,7 @@ public class MessageAssistant {
                 RemoteInput[] inputs = a.getRemoteInputs();
                 if (inputs != null && inputs.length > 0
                         && a.actionIntent != null) {
+                    if (remoteActions.size() >= 50) remoteActions.clear();
                     remoteActions.put(id, new Object[]{a.actionIntent, inputs});
                     return;
                 }
@@ -407,7 +419,7 @@ public class MessageAssistant {
             }
 
             JSONObject item = new JSONObject();
-            long id = now;
+            long id = Store.newId();
             item.put("id", id);
             item.put("appKey", key);
             item.put("appLabel", appLabel);
@@ -422,8 +434,7 @@ public class MessageAssistant {
             arr.put(item);
             saveInbox(ctx, arr);
             rememberRemoteAction(id, n);
-            NovaAccessibilityService.log(ctx, "মেসেজ এলো: " + appLabel
-                    + " — " + sender);
+            NovaAccessibilityService.log(ctx, "মেসেজ এলো: " + appLabel);
 
             // Silent cases: quiet hours, on a call, or Md is already
             // looking at that app.
@@ -525,6 +536,7 @@ public class MessageAssistant {
         stateAt = System.currentTimeMillis();
     }
 
+    public static boolean hasPending() { return state != 0; }
     public static void cancelPending() {
         state = 0;
         draft = "";
@@ -588,6 +600,7 @@ public class MessageAssistant {
         return cmd.equals("না") || cmd.startsWith("না ")
                 || cmd.equals("থাক") || cmd.equals("বাদ দাও")
                 || cmd.equals("বাতিল") || cmd.equals("cancel")
+                || cmd.equals("থামো") || cmd.equals("stop")
                 || cmd.equals("করো না") || cmd.equals("পাঠাও না");
     }
 
@@ -607,15 +620,17 @@ public class MessageAssistant {
         if (state == 3) {
             // v4.2: negation first — "পাঠাও না" must never send.
             if (isNo(cmd) || VoiceSafety.hasNegation(raw)) {
+                boolean wasTyped = draftTyped;
                 cancelPending();
                 reply.reply("ঠিক আছে, পাঠালাম না।"
-                        + (draftTyped
+                        + (wasTyped
                                 ? " লেখাটা অ্যাপে লেখা আছে, তুমি চাইলে "
                                         + "মুছে দিও।" : ""));
                 return true;
             }
             if (VoiceSafety.isYes(raw)) {
                 final String text = draft;
+                setState(4); // sending: repeated yes cannot double-send
                 reply.reply("পাঠাচ্ছি...");
                 new Thread(() -> doSend(ctx, text, reply)).start();
                 return true;
@@ -675,8 +690,9 @@ public class MessageAssistant {
                     + "পরে উত্তর দেব।");
             return true;
         }
-        if ((any(cmd, "হ্যাঁ", "হ্যা", "উত্তর দেব", "উত্তর দাও",
-                "উত্তর দিব", "yes") || cmd.equals("দাও"))
+        if ((VoiceSafety.isYes(raw) || cmd.equals("উত্তর দেব")
+                || cmd.equals("উত্তর দাও") || cmd.equals("উত্তর দিব")
+                || cmd.equals("দাও"))
                 && !VoiceSafety.hasNegation(raw)) {
             JSONObject o = findById(ctx, targetId);
             if (o != null) {
@@ -841,11 +857,17 @@ public class MessageAssistant {
     private static void doSend(Context ctx, String text,
                                AppControl.Reply reply) {
         boolean sent = false;
-        if (draftTyped) {
+        boolean typed = draftTyped;
+        if (typed) {
             NovaAccessibilityService svc = NovaAccessibilityService.get();
-            if (svc != null) sent = svc.clickSendButton();
-        }
-        if (!sent && targetId != 0) {
+            if (svc != null && !svc.isBankingApp()
+                    && (targetPkg.isEmpty() || targetPkg.equals(svc.currentPackage()))
+                    && (targetSender.isEmpty() || svc.hasText(targetSender))) {
+                sent = svc.clickSendButton();
+            }
+            // If typed click is uncertain, never also remote-send:
+            // that could deliver the same message twice.
+        } else if (targetId != 0) {
             sent = sendRemoteReply(ctx, targetId, text);
         }
         if (sent) {
@@ -853,8 +875,7 @@ public class MessageAssistant {
                 markField(ctx, targetId, "replied");
                 markField(ctx, targetId, "read");
             }
-            NovaAccessibilityService.log(ctx, "মেসেজ পাঠালাম: "
-                    + targetApp + " — " + targetSender);
+            NovaAccessibilityService.log(ctx, "মেসেজ পাঠালাম: " + targetApp);
             cancelPending();
             replyMain(reply, "মেসেজ পাঠিয়ে দিলাম ✓");
         } else {

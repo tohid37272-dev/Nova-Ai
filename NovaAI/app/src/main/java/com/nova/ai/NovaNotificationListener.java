@@ -119,7 +119,7 @@ public class NovaNotificationListener extends NotificationListenerService {
             lastSay = say;
             lastAt = now;
             if (tts != null) {
-                tts.speak(say, TextToSpeech.QUEUE_ADD, null, "nova_msg");
+                tts.speak(say, TextToSpeech.QUEUE_FLUSH, null, "nova_msg");
             }
         } catch (Exception ignored) { }
     }

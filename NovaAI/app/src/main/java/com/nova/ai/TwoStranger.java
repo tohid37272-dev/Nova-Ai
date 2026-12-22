@@ -46,6 +46,7 @@ public class TwoStranger {
     private static int state = 0;
     private static long stateAt = 0;
     private static boolean active = false;
+    private static long activeAt = 0;
     private static String draft = "";
     private static boolean draftTyped = false;
     private static final List<String> lastSeen = new ArrayList<>();
@@ -85,10 +86,23 @@ public class TwoStranger {
                 .apply();
     }
 
-    public static boolean isActive() { return active; }
+    public static boolean isActive() {
+        if (active && System.currentTimeMillis() - activeAt > 30 * 60 * 1000) stopSession();
+        return active;
+    }
+    private static void touchActive() { touchActive(); activeAt = System.currentTimeMillis(); }
+    private static boolean onSite(NovaAccessibilityService svc) {
+        if (svc == null || svc.isBankingApp()) return false;
+        String p = svc.currentPackage().toLowerCase(Locale.ROOT);
+        boolean browser = p.contains("chrome") || p.contains("browser")
+                || p.contains("firefox") || p.contains("opera") || p.contains("brave");
+        return browser && (svc.hasText("twostrangers") || svc.hasText("Two Strangers")
+                || svc.hasText("Start chatting") || svc.hasText("Type a message"));
+    }
     public static boolean hasDraft() { return state == 3; }
     public static String currentDraft() { return draft; }
 
+    public static boolean hasPending() { return state != 0; }
     public static void cancelPending() {
         state = 0;
         draft = "";
@@ -183,8 +197,19 @@ public class TwoStranger {
     /** Returns a Bengali reason, or "" if the draft looks safe. */
     public static String personalInfoProblem(String text) {
         if (text == null) return "";
-        String t = text.toLowerCase(Locale.ROOT);
+        StringBuilder norm = new StringBuilder();
+        for (char c : text.toCharArray()) {
+            int i = "০১২৩৪৫৬৭৮৯".indexOf(c);
+            norm.append(i >= 0 ? (char) ('0' + i) : c);
+        }
+        String t = norm.toString().toLowerCase(Locale.ROOT);
         String digits = t.replaceAll("[^0-9]", "");
+        if (t.matches(".*@[a-z0-9_.]{3,}.*")
+                || any(t, "facebook.com", "instagram", "whatsapp number",
+                        "telegram id", "আমার ঠিকানা", "বাসা নম্বর",
+                        "road no", "house no")) {
+            return "নিজের পরিচয়/ঠিকানা দেওয়া যাবে না";
+        }
         if (t.contains("@") && t.contains(".")) {
             return "ইমেইল দেওয়া যাবে না";
         }
@@ -205,7 +230,7 @@ public class TwoStranger {
     // ---------- open the site ----------
 
     public static void openSite(Context ctx, AppControl.Reply reply) {
-        active = true;
+        touchActive();
         cancelPending();
         lastSeen.clear();
         boolean opened = false;
@@ -271,13 +296,17 @@ public class TwoStranger {
     }
 
     public static void readChat(Context ctx, AppControl.Reply reply) {
-        active = true;
+        touchActive();
         NovaAccessibilityService svc = NovaAccessibilityService.get();
         if (svc == null || !NovaAccessibilityService.isEnabled(ctx)) {
             reply.reply("মেসেজ পড়তে অ্যাপ কন্ট্রোল (Accessibility) "
                     + "চালু করতে হবে। Menu → 👋 Two Stranger চ্যাট → "
                     + "চালু করো বাটন।");
             NovaAccessibilityService.openSettings(ctx);
+            return;
+        }
+        if (!onSite(svc)) {
+            reply.reply("Two Strangers site-টা screen-এ দেখছি না, তাই অন্য screen পড়লাম না। Site খুলে আবার বলো: মেসেজ পড়ো");
             return;
         }
         List<String> lines = chatLines();
@@ -312,7 +341,7 @@ public class TwoStranger {
      */
     public static void prepareDraft(Context ctx, String text,
                                     AppControl.Reply reply) {
-        active = true;
+        touchActive();
         String clean = text == null ? "" : text.trim();
         if (clean.isEmpty()) {
             replyMain(reply, "কী লিখব? মুখে বলো, আমি লিখে দেখাব।");
@@ -332,7 +361,7 @@ public class TwoStranger {
         draft = clean;
         draftTyped = false;
         NovaAccessibilityService svc = NovaAccessibilityService.get();
-        if (svc != null && NovaAccessibilityService.isEnabled(ctx)) {
+        if (svc != null && NovaAccessibilityService.isEnabled(ctx) && onSite(svc)) {
             String r = svc.setTextExact(clean);
             draftTyped = "ok".equals(r);
         }
@@ -353,26 +382,24 @@ public class TwoStranger {
 
     /** Send ONLY after Md's explicit approval. Worker thread. */
     public static void confirmSend(Context ctx, AppControl.Reply reply) {
-        if (state != 3 || draft.isEmpty()) {
+        if (!stateFresh() || state != 3 || draft.isEmpty()) {
             reply.reply("পাঠানোর মতো তৈরি মেসেজ নেই। আগে বলো কী "
                     + "লিখব, আমি লিখে দেখালে তারপর \"পাঠাও\" বলো।");
             return;
         }
         final String text = draft;
+        setState(4); // sending: repeated approval cannot double-send
         reply.reply("পাঠাচ্ছি...");
         new Thread(() -> {
             boolean sent = false;
             NovaAccessibilityService svc = NovaAccessibilityService.get();
-            if (svc != null && NovaAccessibilityService.isEnabled(ctx)) {
+            if (svc != null && NovaAccessibilityService.isEnabled(ctx) && onSite(svc)) {
                 if (!draftTyped) {
                     // Try typing once more now that Md approved.
                     draftTyped = "ok".equals(svc.setTextExact(text));
                     NovaAccessibilityService.sleep(600);
                 }
-                if (draftTyped) {
-                    sent = svc.clickSendButton();
-                    if (!sent) sent = svc.pressEnter();
-                }
+                if (draftTyped) sent = svc.clickSendButton();
             }
             if (sent) {
                 cancelPending();
@@ -405,10 +432,11 @@ public class TwoStranger {
     // ---------- Gemini suggested reply (still needs approval) ----------
 
     public static void suggestReply(Context ctx, AppControl.Reply reply) {
-        active = true;
+        touchActive();
         reply.reply("উত্তর সাজাচ্ছি...");
         new Thread(() -> {
-            List<String> lines = chatLines();
+            List<String> lines = onSite(NovaAccessibilityService.get())
+                    ? chatLines() : new ArrayList<>();
             String key = prefs(ctx)
                     .getString(SettingsActivity.KEY_GEMINI, "").trim();
             String suggestion = "";
@@ -462,7 +490,7 @@ public class TwoStranger {
 
     /** Md explicitly asked for a new chat: tap Next (site: twice). */
     public static void nextChat(Context ctx, AppControl.Reply reply) {
-        active = true;
+        touchActive();
         cancelPending();
         lastSeen.clear();
         NovaAccessibilityService svc = NovaAccessibilityService.get();
@@ -471,20 +499,17 @@ public class TwoStranger {
                     + "নয়তো সাইটে নিজে Next বাটনে দুইবার চাপ দাও।");
             return;
         }
+        if (!onSite(svc)) {
+            reply.reply("Two Strangers site screen-এ নেই, তাই Next চাপলাম না। Site খুলে আবার বলো।");
+            return;
+        }
         reply.reply("নতুন চ্যাট খুঁজছি...");
         new Thread(() -> {
-            String r = svc.clickByText("Next", false);
-            if (!"ok".equals(r) && svc.clickExactText("Next")) r = "ok";
+            String r = svc.clickExactText("Next") ? "ok" : "notfound";
             NovaAccessibilityService.sleep(1200);
             if ("ok".equals(r)) {
                 // Site asks to tap Next again to confirm leaving.
-                String r2 = svc.clickByText("Next", false);
-                if (!"ok".equals(r2)) {
-                    r2 = svc.clickByText("Yes", false);
-                }
-                if (!"ok".equals(r2)) {
-                    svc.clickByText("নতুন চ্যাট", false);
-                }
+                if (!svc.clickExactText("Next")) svc.clickExactText("নতুন চ্যাট");
                 NovaAccessibilityService.sleep(2500);
                 replyMain(reply, "নতুন চ্যাটের জন্য তৈরি। কেউ এলে "
                         + "বলো: নাম জিজ্ঞেস করো — আমি লিখে দেখাব, "
@@ -601,7 +626,7 @@ public class TwoStranger {
             openSite(ctx, reply);
             return true;
         }
-        if (!active) return false;
+        if (!isActive()) return false;
 
         if (any(cmd, "মেসেজ পড়ো", "মেসেজ পড়ো", "কী লিখেছে",
                 "কি লিখেছে", "উত্তর এসেছে", "নতুন মেসেজ")) {

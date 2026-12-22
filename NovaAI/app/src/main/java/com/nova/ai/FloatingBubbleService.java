@@ -102,13 +102,17 @@ public class FloatingBubbleService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        if (!startForegroundWithNotification()) {
+            running = false;
+            stopSelf();
+            return;
+        }
         running = true;
-        startForegroundWithNotification();
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         showBubble();
     }
 
-    private void startForegroundWithNotification() {
+    private boolean startForegroundWithNotification() {
         try {
             if (Build.VERSION.SDK_INT >= 26) {
                 NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
@@ -145,7 +149,8 @@ public class FloatingBubbleService extends Service {
             } else {
                 startForeground(7102, n);
             }
-        } catch (Exception ignored) { }
+            return true;
+        } catch (Exception ignored) { return false; }
     }
 
     private PendingIntent quickPi(String action, int requestCode) {
@@ -349,7 +354,8 @@ public class FloatingBubbleService extends Service {
         panelParams.gravity = Gravity.TOP | Gravity.START;
         int screenW = getResources().getDisplayMetrics().widthPixels;
         panelParams.x = Math.max(dp(8), Math.min(bubbleParams.x - dp(160), screenW - dp(238)));
-        panelParams.y = Math.max(dp(40), bubbleParams.y - dp(40));
+        int screenH = getResources().getDisplayMetrics().heightPixels;
+        panelParams.y = Math.max(dp(40), Math.min(bubbleParams.y - dp(40), screenH - dp(430)));
         try { wm.addView(panel, panelParams); }
         catch (Exception e) { panel = null; }
     }
@@ -378,6 +384,7 @@ public class FloatingBubbleService extends Service {
         running = false;
         hidePanel();
         if (bubble != null) {
+            bubble.clearAnimation();
             try { wm.removeView(bubble); } catch (Exception ignored) { }
             bubble = null;
         }

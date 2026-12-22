@@ -59,7 +59,8 @@ public class BigTaskService extends Service {
             return START_NOT_STICKY;
         }
         show("🎯 বড় কাজ চলছে", BigTaskEngine.status());
-        return START_STICKY;
+        if (!BigTaskEngine.isRunning()) { stopSelf(); return START_NOT_STICKY; }
+        return START_NOT_STICKY;
     }
 
     @Override

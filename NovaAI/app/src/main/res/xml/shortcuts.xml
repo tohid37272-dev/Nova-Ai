@@ -9,7 +9,7 @@
         <intent
             android:action="com.nova.ai.action.VOICE"
             android:targetPackage="com.nova.ai"
-            android:targetClass="com.nova.ai.MainActivity">
+            android:targetClass="com.nova.ai.SplashActivity">
             <extra android:name="nova_action" android:value="voice" />
         </intent>
     </shortcut>
@@ -22,7 +22,7 @@
         <intent
             android:action="com.nova.ai.action.CHAT"
             android:targetPackage="com.nova.ai"
-            android:targetClass="com.nova.ai.MainActivity">
+            android:targetClass="com.nova.ai.SplashActivity">
             <extra android:name="nova_action" android:value="chat" />
         </intent>
     </shortcut>
@@ -35,7 +35,7 @@
         <intent
             android:action="com.nova.ai.action.VISION"
             android:targetPackage="com.nova.ai"
-            android:targetClass="com.nova.ai.MainActivity">
+            android:targetClass="com.nova.ai.SplashActivity">
             <extra android:name="nova_action" android:value="vision" />
         </intent>
     </shortcut>

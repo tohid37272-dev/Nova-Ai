@@ -61,6 +61,8 @@ public class DeviceControl {
     public static boolean handle(Context ctx, String raw,
                                  AppControl.Reply reply) {
         String cmd = raw.toLowerCase(Locale.ROOT).trim();
+        if (VoiceSafety.hasNegation(raw) || cmd.contains("?")
+                || cmd.startsWith("কেন") || cmd.startsWith("কীভাবে")) return false;
 
         // --- screenshot (explain variant is handled by MainActivity) ---
         if (any(cmd, "screenshot নাও", "screenshot তোলো",
@@ -114,11 +116,6 @@ public class DeviceControl {
         int torchCmd = IntentGuard.torchCommand(raw);
         if (torchCmd != 0) {
             reply.reply(torch(ctx, torchCmd > 0));
-            return true;
-        }
-        if (any(cmd, "টর্চ", "torch", "flashlight")) {
-            boolean off = any(cmd, "বন্ধ", "নিভা", "off");
-            reply.reply(torch(ctx, !off));
             return true;
         }
 
@@ -257,6 +254,22 @@ public class DeviceControl {
         } catch (Exception e) {
             return false;
         }
+    }
+
+    public static boolean isPlayingPackage(Context ctx, String pkg) {
+        try {
+            MediaSessionManager msm = (MediaSessionManager)
+                    ctx.getSystemService(Context.MEDIA_SESSION_SERVICE);
+            if (msm == null) return false;
+            for (MediaController c : msm.getActiveSessions(
+                    new ComponentName(ctx, NovaNotificationListener.class))) {
+                if (pkg.equals(c.getPackageName())) {
+                    PlaybackState st = c.getPlaybackState();
+                    if (st != null && st.getState() == PlaybackState.STATE_PLAYING) return true;
+                }
+            }
+        } catch (Exception ignored) { }
+        return false;
     }
 
     private static MediaController activeController(Context ctx) {

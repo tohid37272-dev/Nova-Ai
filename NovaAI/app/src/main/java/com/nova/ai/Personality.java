@@ -128,15 +128,17 @@ public class Personality {
     public static String parseCommand(String raw) {
         if (raw == null) return null;
         String c = raw.toLowerCase(Locale.ROOT);
-        boolean modeWord = c.contains("মোড") || c.contains("mode")
-                || c.contains("হয়ে যাও") || c.contains("হও");
+        java.util.Set<String> tok = new java.util.HashSet<>(
+                java.util.Arrays.asList(c.split("[\\s,।?!]+")));
+        boolean modeWord = tok.contains("মোড") || tok.contains("mode")
+                || c.contains("হয়ে যাও");
         if (!modeWord) return null;
-        if (c.contains("বন্ধু") || c.contains("friend")) return FRIEND;
-        if (c.contains("বস") || c.contains("boss")) return BOSS;
-        if (c.contains("কেয়ার") || c.contains("care")
-                || c.contains("যত্ন")) return CARE;
-        if (c.contains("শিক্ষক") || c.contains("teacher")
-                || c.contains("টিচার")) return TEACHER;
+        if (tok.contains("বন্ধু") || tok.contains("friend")) return FRIEND;
+        if (tok.contains("বস") || tok.contains("boss")) return BOSS;
+        if (tok.contains("কেয়ার") || tok.contains("care")
+                || tok.contains("যত্ন")) return CARE;
+        if (tok.contains("শিক্ষক") || tok.contains("teacher")
+                || tok.contains("টিচার")) return TEACHER;
         return null;
     }
 

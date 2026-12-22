@@ -256,6 +256,9 @@ public class VoiceConversationActivity extends Activity
                 isUser ? 0xFFFFC9CF : Color.WHITE, false);
         t.setPadding(dp(8), dp(4), dp(8), dp(4));
         transcriptBox.addView(t);
+        while (transcriptBox.getChildCount() > 80) transcriptBox.removeViewAt(0);
+        contextLines.add(who + ": " + text);
+        while (contextLines.size() > 12) contextLines.remove(0);
         transcriptScroll.post(() ->
                 transcriptScroll.fullScroll(ScrollView.FOCUS_DOWN));
         contextLines.add(who + ": " + text);
@@ -283,6 +286,11 @@ public class VoiceConversationActivity extends Activity
                                            String[] permissions,
                                            int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == 461) {
+            if (grantResults.length > 0
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED) startVoiceNote();
+            else speak("Mic permission Allow না করলে voice note রেকর্ড করতে পারব না।");
+        }
         if (requestCode == MIC_REQUEST) {
             if (grantResults.length > 0
                     && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
@@ -359,7 +367,12 @@ public class VoiceConversationActivity extends Activity
             userPaused = true;
             stopListening();
             setStatus("⏸ থামলাম — orb-এ চাপ দিলে আবার শুনব");
-        } else if (!thinking && !muted) {
+        } else if (thinking) {
+            thinking = false;
+            userPaused = false;
+            setStatus("🎙 শুনছি... থামাতে বলো 'থামো'");
+            startListening();
+        } else if (!muted) {
             userPaused = false;
             startListening();
         }
@@ -491,8 +504,10 @@ public class VoiceConversationActivity extends Activity
         silentRounds++;
         setStatus("🎙 শুনছি... থামাতে বলো 'থামো'");
         long delay = (error == SpeechRecognizer.ERROR_NO_MATCH
-                || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) ? 350
-                : error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ? 1500 : 900;
+                || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
+                ? Math.min(5000L, 350L << Math.min(3, silentRounds / 4))
+                : error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ? 1500
+                : Math.min(8000L, 900L << Math.min(3, silentRounds / 3));
         handler.postDelayed(this::startListening, delay);
     }
 
@@ -531,7 +546,21 @@ public class VoiceConversationActivity extends Activity
 
         // v4.2: only a BARE stop phrase ends the call —
         // "টর্চ বন্ধ করো" / "গান বন্ধ করো" are device commands.
+        if (VoiceNotes.isRecording()) {
+            if (VoiceSafety.isStopPhrase(text)) {
+                stopListening();
+                VoiceNotes.stopAndSave(this);
+            } else {
+                VoiceNotes.setRecognizerTranscript(text);
+                setStatus("🎙 Voice note রেকর্ড হচ্ছে... থামাতে বলো 'থামো'");
+            }
+            return;
+        }
         if (VoiceSafety.isStopPhrase(text) || cmd.equals("বাই")) {
+            CommandRoutines.stop();
+            PowerCommands.stopFindRing(this);
+            VoiceNotes.cancelPending();
+            VoiceNotes.stopPlayback();
             NovaAccessibilityService.cancelTask();
             BigTaskEngine.cancel();
             MessageAssistant.cancelPending();
@@ -567,16 +596,69 @@ public class VoiceConversationActivity extends Activity
             openMainCommand("screenshot বুঝিয়ে বলো");
             return;
         }
-        // v3.7: App Control commands also work in Voice Call
-        if (AppControl.handle(this, text, this::speak)) return;
-        // v4.2: same full command list as normal voice — torch,
-        // music, volume, lock, notes, reminders, weather, expenses,
-        // prayer, briefing, time/date/battery, আস্তে বলো ...
         AppControl.Reply speakReply = t -> runOnUiThread(() -> {
             if (active) speak(t);
         });
+        if (VoiceNotes.hasPending() || CommandRoutines.hasPending()) {
+            if (VoiceNotes.handle(this, text, speakReply,
+                    () -> startVoiceNote())) return;
+            if (CommandRoutines.handle(this, text, speakReply,
+                    this::routeCanonical, this::hasAnyPending)) return;
+        }
+        // v3.7: App Control commands also work in Voice Call
+        if (AppControl.handle(this, text, speakReply)) return;
+        if (VoiceNotes.handle(this, text, speakReply,
+                () -> startVoiceNote())) return;
+        if (CommandRoutines.handle(this, text, speakReply,
+                this::routeCanonical, this::hasAnyPending)) return;
+        // v4.2: same full command list as normal voice — torch,
+        // music, volume, lock, notes, reminders, weather, expenses,
+        // prayer, briefing, time/date/battery, আস্তে বলো ...
         if (SharedCommands.handle(this, text, speakReply)) return;
+        if (IntentFallback.tryHandle(this, text,
+                command -> routeCanonical(command, speakReply),
+                () -> { thinking = false; askGemini(text); })) {
+            thinking = true;
+            setStatus("🤔 বুঝছি...");
+            return;
+        }
         askGemini(text);
+    }
+
+    private boolean hasAnyPending() {
+        return AppControl.hasPending() || MessageAssistant.hasPending()
+                || TwoStranger.hasPending() || PhoneControl.hasPending()
+                || MusicControl.hasPending() || PowerCommands.hasPendingDelete()
+                || VoiceNotes.hasPending() || CommandRoutines.hasPending()
+                || BigTaskEngine.isWaitingConfirm() || BigTaskEngine.isWaitingAnswer();
+    }
+
+    private boolean routeCanonical(String command, AppControl.Reply reply) {
+        thinking = false;
+        if (AppControl.handle(this, command, reply)) return true;
+        if (VoiceNotes.handle(this, command, reply, () -> startVoiceNote())) return true;
+        if (CommandRoutines.handle(this, command, reply,
+                this::routeCanonical, this::hasAnyPending)) return true;
+        if (SharedCommands.handle(this, command, reply)) return true;
+        askGemini(command);
+        return true;
+    }
+
+    private void startVoiceNote() {
+        stopListening();
+        stopSpeaking();
+        setStatus("🎙 Voice note রেকর্ড হচ্ছে... থামাতে বলো 'থামো'");
+        novaText.setText("NOVA: 🎙 রেকর্ড হচ্ছে...");
+        VoiceNotes.start(this, (state, message, note) -> {
+            if (!active) return;
+            if (state == VoiceNotes.State.RECORDING) {
+                setStatus("🎙 Voice note রেকর্ড হচ্ছে... থামাতে বলো 'থামো'");
+                novaText.setText("NOVA: " + message);
+            } else if (state == VoiceNotes.State.SAVED
+                    || state == VoiceNotes.State.ERROR) {
+                speak(message);
+            }
+        });
     }
 
     private void askGemini(String question) {
@@ -590,6 +672,12 @@ public class VoiceConversationActivity extends Activity
         }
         thinking = true;
         setStatus("🤔 ভাবছি...");
+        handler.postDelayed(() -> {
+            if (thinking && active) {
+                thinking = false;
+                speak("দুঃখিত, উত্তর আসতে দেরি হচ্ছে। আবার বলো।");
+            }
+        }, 60000);
         final String model = SettingsActivity.resolveModel(this);
         String name = sp.getString(SettingsActivity.KEY_USER_NAME, "").trim();
         StringBuilder sys = new StringBuilder(
@@ -756,6 +844,9 @@ public class VoiceConversationActivity extends Activity
     @Override
     protected void onDestroy() {
         active = false;
+        handler.removeCallbacksAndMessages(null);
+        if (VoiceNotes.isRecording()) VoiceNotes.cancelRecording();
+        if (orb != null) orb.clearAnimation();
         stopListening();
         stopSpeaking();
         if (recognizer != null) {

@@ -116,7 +116,7 @@ public class BigTaskEngine {
     }
 
     // ---------------- control ----------------
-    public static boolean start(Context ctx, String bigGoal) {
+    public static synchronized boolean start(Context ctx, String bigGoal) {
         if (running) return false;
         if (bigGoal == null || bigGoal.trim().isEmpty()) return false;
         appCtx = ctx.getApplicationContext();
@@ -310,7 +310,12 @@ public class BigTaskEngine {
     }
 
     private static void waitWhilePaused() throws CancelledException {
-        while (paused && !cancelled) sleep(400);
+        while (paused && !cancelled) {
+            if (System.currentTimeMillis() - startedAt > MAX_MS) {
+                throw new CancelledException();
+            }
+            sleep(400);
+        }
         if (cancelled) throw new CancelledException();
     }
 
@@ -376,7 +381,7 @@ public class BigTaskEngine {
                     + "make_post(arg=topic, arg2=YouTube|Facebook) create title/description/tags draft\n"
                     + "open_app(arg=app name English)\n"
                     + "tap_text(arg=exact visible text)\n"
-                    + "type_text(arg=text) type into current field and press enter\n"
+                    + "type_text(arg=text) type into current field WITHOUT pressing enter\n"
                     + "scroll(arg=down|up)\n"
                     + "read_screen() read visible texts of current app\n"
                     + "wait(arg=milliseconds)\n"
@@ -546,9 +551,8 @@ public class BigTaskEngine {
                 String r = svc.typeText(arg);
                 if (!"ok".equals(r)) throw new Exception(typeError(r));
                 sleep(600);
-                svc.pressEnter();
-                sleep(1500);
-                return "লিখলাম: " + arg;
+                // No Enter: it can send/submit without confirmation.
+                return "লিখলাম (Enter চাপিনি): " + arg;
             }
             case "scroll": {
                 NovaAccessibilityService svc = needAccessibility();
@@ -597,7 +601,7 @@ public class BigTaskEngine {
                 return "বললাম: " + trim(text, 200);
             }
             default:
-                return "অজানা tool বাদ দিলাম: " + tool;
+                throw new Exception("অজানা tool চালালাম না: " + tool);
         }
     }
 
@@ -760,8 +764,17 @@ public class BigTaskEngine {
     }
 
     private static String fetchPage(String urlText) throws Exception {
-        if (!urlText.startsWith("http")) {
-            throw new Exception("ঠিক URL নেই: " + urlText);
+        java.net.URL parsed;
+        try { parsed = new java.net.URL(urlText); }
+        catch (Exception e) { throw new Exception("ঠিক URL নেই"); }
+        String host = parsed.getHost() == null ? "" : parsed.getHost().toLowerCase(Locale.ROOT);
+        if (!("http".equals(parsed.getProtocol()) || "https".equals(parsed.getProtocol()))
+                || host.isEmpty() || host.equals("localhost")
+                || host.startsWith("127.") || host.startsWith("10.")
+                || host.startsWith("192.168.") || host.startsWith("169.254.")
+                || host.matches("172\\.(1[6-9]|2[0-9]|3[01])\\..*")
+                || host.equals("::1")) {
+            throw new Exception("এই URL খুলব না (local/private address)");
         }
         String html = httpGet(urlText, 120000);
         String text = stripTags(html);
@@ -848,8 +861,12 @@ public class BigTaskEngine {
     }
 
     private static String saveFile(String name, String content) throws Exception {
-        String safe = name.replaceAll("[^A-Za-z0-9._\\- ]", "_");
-        if (!safe.contains(".")) safe = safe + ".txt";
+        String safe = name.replaceAll("[^A-Za-z0-9._\\- ]", "_")
+                .replaceAll("^\\.+", "").trim();
+        if (safe.isEmpty() || safe.equals("..")) safe = "nova-big-task";
+        if (!safe.toLowerCase(Locale.ROOT).endsWith(".txt")) safe = safe + ".txt";
+        safe = safe.substring(0, safe.length() - 4)
+                + "-" + System.currentTimeMillis() + ".txt";
         // Visible copy in Downloads/NOVA (Android 10+), no permission needed.
         if (Build.VERSION.SDK_INT >= 29) {
             try {

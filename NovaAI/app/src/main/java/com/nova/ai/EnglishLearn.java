@@ -85,7 +85,6 @@ public class EnglishLearn {
     public static String dailyText(Context ctx) {
         int i = todayIndex();
         String[] w = WORDS[i];
-        markLearned(ctx);
         return "🇬🇧 আজকের English শব্দ\n\n" + w[0] + " — " + w[1]
                 + "\nউদাহরণ: " + w[2]
                 + "\n\n" + progressText(ctx)
@@ -115,6 +114,7 @@ public class EnglishLearn {
 
     public static void recordQuiz(Context ctx, boolean right) {
         SharedPreferences p = prefs(ctx);
+        markLearned(ctx);
         p.edit().putInt("quiz_total", p.getInt("quiz_total", 0) + 1)
                 .putInt("quiz_right", p.getInt("quiz_right", 0) + (right ? 1 : 0)).apply();
     }

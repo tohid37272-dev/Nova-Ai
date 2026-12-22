@@ -30,29 +30,62 @@ public class Store {
     public static final String BIG_TASKS = "big_tasks"; // v3.9
     public static final String MESSAGES = "messages"; // v4.0 inbox (never exported)
     public static final String LISTS = "voice_lists"; // v4.4 shopping-style list
+    public static final String COMMAND_ROUTINES = "command_routines"; // v4.6, exportable
+    public static final String VOICE_NOTES = "voice_notes"; // v4.6 metadata only; audio never exported
+    private static final Object LOCK = new Object();
+    private static long lastId = 0;
+    public static long newId() { synchronized (LOCK) { long n=System.currentTimeMillis(); lastId=Math.max(n,lastId+1); return lastId; } }
 
     private static SharedPreferences prefs(Context ctx) {
         return ctx.getSharedPreferences(DATA_PREFS, Context.MODE_PRIVATE);
     }
 
     public static JSONArray list(Context ctx, String key) {
-        try {
-            return new JSONArray(prefs(ctx).getString(key, "[]"));
-        } catch (Exception e) {
-            return new JSONArray();
+        synchronized (LOCK) {
+            try {
+                String raw = prefs(ctx).getString(key, "[]");
+                JSONArray arr = new JSONArray(raw == null ? "[]" : raw);
+                JSONArray clean = new JSONArray();
+                for (int i = 0; i < arr.length() && clean.length() < 1000; i++) {
+                    JSONObject o = arr.optJSONObject(i);
+                    if (o != null) clean.put(o);
+                }
+                return clean;
+            } catch (Exception e) {
+                // Preserve corrupt raw data under a quarantine key instead
+                // of letting the next add silently overwrite it.
+                try {
+                    String raw = prefs(ctx).getString(key, null);
+                    if (raw != null && !raw.trim().isEmpty()
+                            && !prefs(ctx).contains(key + "_corrupt")) {
+                        prefs(ctx).edit().putString(key + "_corrupt", raw).apply();
+                    }
+                } catch (Exception ignored) { }
+                return new JSONArray();
+            }
         }
     }
 
     public static void save(Context ctx, String key, JSONArray arr) {
-        prefs(ctx).edit().putString(key, arr.toString()).apply();
+        synchronized (LOCK) {
+            JSONArray clean = new JSONArray();
+            if (arr != null) {
+                for (int i = 0; i < arr.length() && clean.length() < 1000; i++) {
+                    JSONObject o = arr.optJSONObject(i);
+                    if (o != null) clean.put(o);
+                }
+            }
+            prefs(ctx).edit().putString(key, clean.toString()).apply();
+        }
     }
 
     /** Add an item {id, text, ts, done, when}; returns the new item. */
     public static JSONObject add(Context ctx, String key, String text, long when) {
+      synchronized (LOCK) {
         JSONArray arr = list(ctx, key);
         JSONObject item = new JSONObject();
         try {
-            item.put("id", System.currentTimeMillis());
+            item.put("id", newId());
             item.put("text", text);
             item.put("ts", System.currentTimeMillis());
             item.put("done", false);
@@ -61,43 +94,56 @@ public class Store {
         arr.put(item);
         save(ctx, key, arr);
         return item;
+      }
     }
 
     public static void removeAt(Context ctx, String key, int index) {
+      synchronized (LOCK) {
         JSONArray arr = list(ctx, key);
         JSONArray out = new JSONArray();
         for (int i = 0; i < arr.length(); i++) {
-            if (i != index) out.put(arr.optJSONObject(i));
+            JSONObject o=arr.optJSONObject(i); if (i != index && o != null) out.put(o);
         }
         save(ctx, key, out);
+      }
     }
 
-    public static void removeById(Context ctx, String key, long id) {
-        JSONArray arr = list(ctx, key);
-        JSONArray out = new JSONArray();
-        for (int i = 0; i < arr.length(); i++) {
-            JSONObject o = arr.optJSONObject(i);
-            if (o != null && o.optLong("id") != id) out.put(o);
+    public static boolean removeById(Context ctx, String key, long id) {
+        synchronized (LOCK) {
+            JSONArray arr = list(ctx, key);
+            JSONArray out = new JSONArray();
+            boolean removed = false;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                if (!removed && o.optLong("id") == id) { removed = true; continue; }
+                out.put(o);
+            }
+            if (removed) save(ctx, key, out);
+            return removed;
         }
-        save(ctx, key, out);
     }
 
     public static void setDone(Context ctx, String key, int index, boolean done) {
+      synchronized (LOCK) {
         JSONArray arr = list(ctx, key);
         JSONObject o = arr.optJSONObject(index);
         if (o != null) {
             try { o.put("done", done); } catch (Exception ignored) { }
             save(ctx, key, arr);
         }
+      }
     }
 
     public static void setText(Context ctx, String key, int index, String text) {
+      synchronized (LOCK) {
         JSONArray arr = list(ctx, key);
         JSONObject o = arr.optJSONObject(index);
         if (o != null) {
             try { o.put("text", text); } catch (Exception ignored) { }
             save(ctx, key, arr);
         }
+      }
     }
 
     public static int count(Context ctx, String key) {
@@ -140,6 +186,7 @@ public class Store {
 
     // ---------- Chat history (capped at 200 messages) ----------
     public static void addChat(Context ctx, boolean isUser, String text) {
+      synchronized (LOCK) {
         JSONArray arr = list(ctx, CHAT);
         JSONObject o = new JSONObject();
         try {
@@ -154,6 +201,7 @@ public class Store {
             arr = out;
         }
         save(ctx, CHAT, arr);
+      }
     }
 
     public static void clearChat(Context ctx) {
@@ -162,7 +210,21 @@ public class Store {
 
     /** Clear memories/notes/tasks/reminders/chat. API keys are kept. */
     public static void clearAllData(Context ctx) {
-        prefs(ctx).edit().clear().apply();
+        synchronized (LOCK) { prefs(ctx).edit().clear().apply(); }
+        try { VoiceNotes.clearAll(ctx); } catch (Exception ignored) { }
+        try { MessageAssistant.clearInbox(ctx); } catch (Exception ignored) { }
+        ctx.getSharedPreferences("nova_english", Context.MODE_PRIVATE)
+                .edit().clear().apply();
+        SharedPreferences sp = ctx.getSharedPreferences(
+                SettingsActivity.PREFS, Context.MODE_PRIVATE);
+        SharedPreferences.Editor ed = sp.edit();
+        for (String k : new String[]{"last_song_query", "last_song_at",
+                "ts_name", "ts_intro", "ts_opening", "msg_auto_text",
+                "app_control_log", "nova_log"}) ed.remove(k);
+        for (String k : sp.getAll().keySet()) {
+            if (k.startsWith("msg_app_")) ed.remove(k);
+        }
+        ed.apply();
     }
 
     // ---------- Export / import (NO API keys inside) ----------
@@ -181,6 +243,8 @@ public class Store {
             root.put(POST_DRAFTS, list(ctx, POST_DRAFTS));
             root.put(BIG_TASKS, list(ctx, BIG_TASKS));
             root.put(LISTS, list(ctx, LISTS));
+            root.put(COMMAND_ROUTINES, list(ctx, COMMAND_ROUTINES));
+            // Deliberately excluded: MESSAGES, VOICE_NOTES/audio, API keys.
             SharedPreferences sp = ctx.getSharedPreferences(SettingsActivity.PREFS, Context.MODE_PRIVATE);
             JSONObject settings = new JSONObject();
             settings.put(SettingsActivity.KEY_USER_NAME, sp.getString(SettingsActivity.KEY_USER_NAME, ""));
@@ -204,14 +268,72 @@ public class Store {
         }
     }
 
+    private static JSONArray sanitizeImported(String key, JSONArray arr) {
+        JSONArray out = new JSONArray();
+        java.util.Set<Long> ids = new java.util.HashSet<>();
+        int cap = CHAT.equals(key) ? 200 : 500;
+        for (int i = 0; i < arr.length() && out.length() < cap; i++) {
+            JSONObject src = arr.optJSONObject(i);
+            if (src == null) continue;
+            JSONObject o = new JSONObject();
+            try {
+                long id = src.optLong("id", 0);
+                if (id <= 0 || !ids.add(id)) id = newId();
+                ids.add(id);
+                o.put("id", id);
+                String text = src.optString("text", "");
+                if (text.length() > 20000) text = text.substring(0, 20000);
+                o.put("text", text);
+                o.put("ts", Math.max(0, src.optLong("ts", System.currentTimeMillis())));
+                o.put("done", src.optBoolean("done", false));
+                o.put("when", Math.max(0, src.optLong("when", 0)));
+                if (CHAT.equals(key)) o.put("user", src.optBoolean("user", false));
+                if (ROUTINES.equals(key)) {
+                    o.put("hour", Math.max(0, Math.min(23, src.optInt("hour", 7))));
+                    o.put("minute", Math.max(0, Math.min(59, src.optInt("minute", 0))));
+                    String action = src.optString("action", "briefing");
+                    if (!action.equals("briefing") && !action.equals("speak")
+                            && !action.equals("open") && !action.equals("reminder")) action = "briefing";
+                    o.put("action", action);
+                    String payload = src.optString("payload", "");
+                    o.put("payload", payload.length() > 2000 ? payload.substring(0, 2000) : payload);
+                    o.put("enabled", src.optBoolean("enabled", true));
+                }
+                if (EXPENSES.equals(key)) {
+                    double amount = src.optDouble("amount", 0);
+                    if (Double.isNaN(amount) || Double.isInfinite(amount) || amount < 0 || amount > 100000000d) continue;
+                    o.put("amount", amount);
+                    String cat = src.optString("category", "");
+                    o.put("category", cat.length() > 200 ? cat.substring(0, 200) : cat);
+                }
+                if (COMMAND_ROUTINES.equals(key)) {
+                    String name = src.optString("name", "").trim();
+                    JSONArray steps = src.optJSONArray("steps");
+                    if (name.isEmpty() || steps == null) continue;
+                    o.put("name", name.length() > 80 ? name.substring(0, 80) : name);
+                    JSONArray cleanSteps = new JSONArray();
+                    for (int j = 0; j < steps.length() && cleanSteps.length() < 10; j++) {
+                        String step = steps.optString(j, "").trim();
+                        if (!step.isEmpty()) cleanSteps.put(step.length() > 300 ? step.substring(0, 300) : step);
+                    }
+                    if (cleanSteps.length() == 0) continue;
+                    o.put("steps", cleanSteps);
+                }
+            } catch (Exception ignored) { continue; }
+            out.put(o);
+        }
+        return out;
+    }
+
     /** Returns true on success. API keys in the file (if any) are ignored. */
     public static boolean importJson(Context ctx, String json) {
         try {
             JSONObject root = new JSONObject(json);
-            String[] keys = {MEMORIES, NOTES, TASKS, REMINDERS, CHAT, ROUTINES, EXPENSES, POST_DRAFTS, BIG_TASKS, LISTS};
+            if (json == null || json.length() > 2_000_000) return false;
+            String[] keys = {MEMORIES, NOTES, TASKS, REMINDERS, CHAT, ROUTINES, EXPENSES, POST_DRAFTS, BIG_TASKS, LISTS, COMMAND_ROUTINES};
             for (String k : keys) {
                 JSONArray arr = root.optJSONArray(k);
-                if (arr != null) save(ctx, k, arr);
+                if (arr != null) save(ctx, k, sanitizeImported(k, arr));
             }
             JSONObject s = root.optJSONObject("settings");
             if (s != null) {
@@ -221,15 +343,14 @@ public class Store {
                     ed.putString(SettingsActivity.KEY_USER_NAME, s.optString(SettingsActivity.KEY_USER_NAME));
                 if (s.has(SettingsActivity.KEY_MODEL)) {
                     String impModel = s.optString(SettingsActivity.KEY_MODEL);
-                    ed.putString(SettingsActivity.KEY_MODEL, impModel.startsWith("gemini-2.0")
-                            ? SettingsActivity.DEFAULT_MODEL : impModel);
+                    ed.putString(SettingsActivity.KEY_MODEL, impModel.matches("[A-Za-z0-9._-]{3,80}") && !impModel.startsWith("gemini-2.0") ? impModel : SettingsActivity.DEFAULT_MODEL);
                 }
                 if (s.has(SettingsActivity.KEY_PERSONALITY))
                     ed.putString(SettingsActivity.KEY_PERSONALITY, s.optString(SettingsActivity.KEY_PERSONALITY));
                 if (s.has(SettingsActivity.KEY_ENGINE))
                     ed.putString(SettingsActivity.KEY_ENGINE, s.optString(SettingsActivity.KEY_ENGINE));
                 if (s.has(SettingsActivity.KEY_PITCH))
-                    ed.putInt(SettingsActivity.KEY_PITCH, s.optInt(SettingsActivity.KEY_PITCH, SettingsActivity.DEFAULT_PITCH));
+                    ed.putInt(SettingsActivity.KEY_PITCH, Math.max(50, Math.min(200, s.optInt(SettingsActivity.KEY_PITCH, SettingsActivity.DEFAULT_PITCH))));
                 if (s.has(SettingsActivity.KEY_CONVO))
                     ed.putBoolean(SettingsActivity.KEY_CONVO, s.optBoolean(SettingsActivity.KEY_CONVO));
                 if (s.has(SettingsActivity.KEY_CONTINUOUS))

@@ -54,6 +54,7 @@ public class PhoneControl {
     private static final int ST_AWAIT_NUMBER = 7;
 
     private static int state = ST_NONE;
+    private static long stateAt = 0;
     private static String pendingPurpose = ""; // "call" | "sms"
     private static String pendingName = "";
     private static String pendingNumber = "";
@@ -76,7 +77,10 @@ public class PhoneControl {
         choices = new ArrayList<>();
     }
 
-    public static boolean hasPending() { return state != ST_NONE; }
+    public static boolean hasPending() {
+        if (state != ST_NONE && System.currentTimeMillis() - stateAt > 180000) cancelPending();
+        return state != ST_NONE;
+    }
 
     private static class Contact {
         final String name;
@@ -227,7 +231,7 @@ public class PhoneControl {
     // ---------- pending answers ----------
     private static boolean handlePending(Context ctx, String raw,
                                          AppControl.Reply reply) {
-        if (state == ST_NONE) return false;
+        if (!hasPending()) return false;
         String norm = VoiceSafety.normalize(raw);
 
         if (state == ST_DICTATE_SMS) {
@@ -238,7 +242,7 @@ public class PhoneControl {
                 return true;
             }
             pendingBody = raw.trim();
-            state = ST_CONFIRM_SMS;
+            state = ST_CONFIRM_SMS; stateAt = System.currentTimeMillis();
             reply.reply(smsConfirmText());
             return true;
         }
@@ -367,7 +371,7 @@ public class PhoneControl {
         }
         name = cleanName(kept.toString());
         if (name.isEmpty()) {
-            state = ST_AWAIT_NAME;
+            state = ST_AWAIT_NAME; stateAt = System.currentTimeMillis();
             pendingPurpose = "call";
             pendingBody = "";
             reply.reply("কাকে কল করব? নামটা বলো।");
@@ -397,7 +401,7 @@ public class PhoneControl {
         String body = after;
         String recipient = cleanName(before);
         if (recipient.isEmpty()) {
-            state = ST_AWAIT_NAME;
+            state = ST_AWAIT_NAME; stateAt = System.currentTimeMillis();
             pendingPurpose = "sms";
             pendingBody = body;
             reply.reply("কাকে SMS পাঠাব? নামটা বলো।");
@@ -454,7 +458,7 @@ public class PhoneControl {
         }
         List<Contact> found = searchContacts(ctx, name);
         if (found.isEmpty()) {
-            state = ST_AWAIT_NUMBER;
+            state = ST_AWAIT_NUMBER; stateAt = System.currentTimeMillis();
             pendingPurpose = purpose;
             pendingBody = body;
             reply.reply("'" + name + "' নামে contacts-এ কাউকে "
@@ -477,7 +481,7 @@ public class PhoneControl {
                 shortList.add(c);
             }
         }
-        state = ST_CHOOSE;
+        state = ST_CHOOSE; stateAt = System.currentTimeMillis();
         pendingPurpose = purpose;
         pendingBody = body;
         choices = shortList;
@@ -535,15 +539,15 @@ public class PhoneControl {
         pendingBody = body == null ? "" : body;
         if ("sms".equals(purpose)) {
             if (pendingBody.isEmpty()) {
-                state = ST_DICTATE_SMS;
+                state = ST_DICTATE_SMS; stateAt = System.currentTimeMillis();
                 reply.reply("📩 " + whoText() + " — কী লিখব? "
                         + "মেসেজটা বলো। বাতিল করতে বলো: না");
                 return;
             }
-            state = ST_CONFIRM_SMS;
+            state = ST_CONFIRM_SMS; stateAt = System.currentTimeMillis();
             reply.reply(smsConfirmText());
         } else {
-            state = ST_CONFIRM_CALL;
+            state = ST_CONFIRM_CALL; stateAt = System.currentTimeMillis();
             reply.reply(callConfirmText(ctx));
         }
     }
@@ -578,7 +582,7 @@ public class PhoneControl {
             boolean direct = hasPerm(ctx, Manifest.permission.CALL_PHONE);
             Intent i = new Intent(direct
                     ? Intent.ACTION_CALL : Intent.ACTION_DIAL,
-                    Uri.parse("tel:" + number));
+                    Uri.parse("tel:" + Uri.encode(number)));
             if (!(ctx instanceof Activity)) {
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             }
@@ -613,7 +617,7 @@ public class PhoneControl {
             } else {
                 sm.sendTextMessage(number, null, body, null, null);
             }
-            reply.reply("📩 SMS পাঠিয়ে দিলাম: "
+            reply.reply("📩 SMS পাঠানোর জন্য দিলাম: "
                     + (name.isEmpty() ? number : name) + " ✓");
         } catch (Exception e) {
             reply.reply("SMS পাঠাতে পারলাম না। ফোনে network/SIM "
@@ -704,7 +708,8 @@ public class PhoneControl {
                     null, null, null);
             if (cur == null) return out;
             List<String> seen = new ArrayList<>();
-            while (cur.moveToNext()) {
+            int scanned = 0;
+            while (cur.moveToNext() && scanned++ < 5000 && out.size() < 20) {
                 String name = cur.getString(0);
                 String number = cur.getString(1);
                 if (name == null || number == null) continue;
@@ -1168,7 +1173,7 @@ public class PhoneControl {
                             + "পেলাম না।");
             return;
         }
-        state = ST_CONFIRM_DISMISS;
+        state = ST_CONFIRM_DISMISS; stateAt = System.currentTimeMillis();
         pendingDismissQuery = query;
         pendingDismissLabel = query.isEmpty() ? "সব" : query;
         reply.reply("🗑 " + (query.isEmpty()

@@ -82,8 +82,8 @@ public class SettingsActivity extends Activity {
     public static final String KEY_RATE = "speech_rate_factor"; // v4.2 "আস্তে বলো" 0.5..1.6
     public static final String DEFAULT_MODEL = "gemini-2.5-flash";
     /** v3.6: models that still work. gemini-2.0-flash was shut down (404). */
-    public static final String[] MODELS = {"gemini-2.5-flash", "gemini-2.5-flash-lite",
-            "gemini-2.5-pro", "gemini-3.8-flash"};
+    public static final String[] MODELS = {"gemini-2.5-flash", "gemini-2.5-flash-lite" ,
+            "gemini-2.5-pro"};
     public static final int DEFAULT_PITCH = 125; // female-sounding default
 
     /** Saved model, auto-migrating dead/empty values to the default. */
@@ -159,10 +159,10 @@ public class SettingsActivity extends Activity {
         // Show / hide key buttons
         ((Button) findViewById(R.id.showGeminiBtn)).setOnClickListener(v -> toggleShow(geminiBox, (Button) v));
         ((Button) findViewById(R.id.showElevenBtn)).setOnClickListener(v -> toggleShow(elevenBox, (Button) v));
-        ((Button) findViewById(R.id.getGeminiBtn)).setOnClickListener(v ->
-                startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://aistudio.google.com/apikey"))));
-        ((Button) findViewById(R.id.getElevenBtn)).setOnClickListener(v ->
-                startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://elevenlabs.io/app/settings/api-keys"))));
+        ((Button) findViewById(R.id.getGeminiBtn)).setOnClickListener(v -> {
+                try { startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://aistudio.google.com/apikey"))); } catch (Exception e) { showTest("Browser খুলতে পারলাম না।", false); } });
+        ((Button) findViewById(R.id.getElevenBtn)).setOnClickListener(v -> {
+                try { startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://elevenlabs.io/app/settings/api-keys"))); } catch (Exception e) { showTest("Browser খুলতে পারলাম না।", false); } });
 
         // Personality radios
         RadioGroup personality = findViewById(R.id.personalityGroup);
@@ -628,6 +628,7 @@ public class SettingsActivity extends Activity {
             if (requestCode == EXPORT_REQUEST) {
                 try {
                     OutputStream os = getContentResolver().openOutputStream(uri);
+                    if (os == null) throw new Exception("file খুলতে পারলাম না");
                     os.write(Store.exportJson(this).getBytes("UTF-8"));
                     os.close();
                     showTest("Export হয়েছে ✓ (API key ফাইলে নেই)", true);
@@ -637,10 +638,15 @@ public class SettingsActivity extends Activity {
             } else if (requestCode == IMPORT_REQUEST) {
                 try {
                     InputStream in = getContentResolver().openInputStream(uri);
+                    if (in == null) throw new Exception("file পড়তে পারলাম না");
                     BufferedReader br = new BufferedReader(new InputStreamReader(in, "UTF-8"));
                     StringBuilder sb = new StringBuilder();
-                    String line;
-                    while ((line = br.readLine()) != null) sb.append(line).append("\n");
+                    char[] buf = new char[8192];
+                    int n;
+                    while ((n = br.read(buf)) > 0) {
+                        sb.append(buf, 0, n);
+                        if (sb.length() > 2000000) { br.close(); throw new Exception("backup file খুব বড়"); }
+                    }
                     br.close();
                     boolean ok = Store.importJson(this, sb.toString());
                     showTest(ok ? "Import হয়েছে ✓ — Memory, Notes, Tasks, Reminders ফিরে এসেছে"

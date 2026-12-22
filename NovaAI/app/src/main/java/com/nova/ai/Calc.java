@@ -5,21 +5,30 @@ public class Calc {
 
     private final String s;
     private int pos;
+    private int depth;
 
     private Calc(String s) { this.s = s; }
 
     public static double eval(String expr) throws Exception {
-        String clean = expr.replace("×", "*").replace("÷", "/")
+        if (expr == null || expr.length() > 200) throw new Exception("bad");
+        StringBuilder bn = new StringBuilder();
+        for (char c : expr.toCharArray()) {
+            int i = "০১২৩৪৫৬৭৮৯".indexOf(c);
+            bn.append(i >= 0 ? (char) ('0' + i) : c);
+        }
+        String clean = bn.toString().replace("×", "*").replace("÷", "/")
                 .replace("x", "*").replace("X", "*").replace(",", "").trim();
         if (clean.isEmpty()) throw new Exception("empty");
         Calc c = new Calc(clean);
         double v = c.expr();
         c.skip();
-        if (c.pos < c.s.length()) throw new Exception("bad");
+        if (c.pos < c.s.length() || Double.isNaN(v) || Double.isInfinite(v))
+            throw new Exception("bad");
         return v;
     }
 
     public static String pretty(double v) {
+        if (Double.isNaN(v) || Double.isInfinite(v)) return "হিসাব করা যায় না";
         if (v == Math.floor(v) && Math.abs(v) < 1e15) return String.valueOf((long) v);
         String r = String.format(java.util.Locale.US, "%.6f", v);
         r = r.replaceAll("0+$", "").replaceAll("\\.$", "");
@@ -51,12 +60,14 @@ public class Calc {
                 double d = factor();
                 if (d == 0) throw new Exception("শূন্য দিয়ে ভাগ করা যায় না");
                 v /= d;
-            } else if (eat('%')) v %= factor();
+            } else if (eat('%')) { double d = factor(); if (d == 0) throw new Exception("শূন্য দিয়ে ভাগ করা যায় না"); v %= d; }
             else return v;
         }
     }
 
     private double factor() throws Exception {
+        if (++depth > 40) throw new Exception("bad");
+        try {
         if (eat('+')) return factor();
         if (eat('-')) return -factor();
         skip();
@@ -71,5 +82,6 @@ public class Calc {
             v = Double.parseDouble(s.substring(start, pos));
         }
         return v;
+        } finally { depth--; }
     }
 }

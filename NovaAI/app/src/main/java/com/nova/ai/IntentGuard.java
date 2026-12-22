@@ -122,10 +122,14 @@ public class IntentGuard {
             }
         }
         if (!word) return 0;
-        boolean on = any(cmd, "অন", "জ্বালাও", "জ্বালা", "চালু", " on",
-                "on করো", "on কর", "লাগাও");
-        boolean off = any(cmd, "অফ", "বন্ধ", "নিভাও", "নিভা", " off",
-                "off করো", "off কর");
+        boolean on = false, off = false;
+        for (String tok : tokens(raw)) {
+            if (tok.equals("অন") || tok.equals("on") || tok.equals("জ্বালাও")
+                    || tok.equals("জ্বালা") || tok.equals("চালু")
+                    || tok.equals("লাগাও")) on = true;
+            if (tok.equals("অফ") || tok.equals("off") || tok.equals("বন্ধ")
+                    || tok.equals("নিভাও") || tok.equals("নিভা")) off = true;
+        }
         if (on && off) return 1;
         if (on) return 1;
         if (off) return -1;
@@ -143,11 +147,12 @@ public class IntentGuard {
         boolean word = any(cmd, "ভলিউম", "ভলুম", "volume", "সাউন্ড",
                 "শব্দ");
         if (!word) return null;
-        if (any(cmd, "অর্ধেক", "half", "৫০")) return "half";
-        if (any(cmd, "বন্ধ", "চুপ", "mute", "নীরব")) return "mute";
-        if (any(cmd, "চালু", "unmute", "খোলো")) return "unmute";
-        if (any(cmd, "বাড়াও", "বাড়া", "বেশি", " up", "জোরে")) return "up";
-        if (any(cmd, "কমাও", "কমা", "কম", " down", "আস্তে")) return "down";
+        java.util.Set<String> t = new java.util.HashSet<>(java.util.Arrays.asList(tokens(raw)));
+        if (t.contains("অর্ধেক") || t.contains("half") || t.contains("৫০") || t.contains("50")) return "half";
+        if (t.contains("বন্ধ") || t.contains("চুপ") || t.contains("mute") || t.contains("নীরব")) return "mute";
+        if (t.contains("চালু") || t.contains("unmute") || t.contains("খোলো")) return "unmute";
+        if (t.contains("বাড়াও") || t.contains("বাড়া") || t.contains("বেশি") || t.contains("up") || t.contains("জোরে")) return "up";
+        if (t.contains("কমাও") || t.contains("কমা") || t.contains("কম") || t.contains("down") || t.contains("আস্তে")) return "down";
         return null;
     }
 
@@ -229,7 +234,7 @@ public class IntentGuard {
     public static boolean isSetupCheckRequest(String raw) {
         String cmd = norm(raw);
         return any(cmd, "setup ঠিক", "সেটআপ ঠিক", "setup চেক",
-                "সেটআপ চেক", "setup check", "সব ঠিক আছে কিনা",
-                "permission ঠিক", "পারমিশন ঠিক");
+                "সেটআপ চেক", "setup check", "permission ঠিক", "পারমিশন ঠিক")
+                || (cmd.contains("সব ঠিক আছে কিনা") && any(cmd, "বলো", "চেক", "দেখো"));
     }
 }

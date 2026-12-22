@@ -13,6 +13,8 @@ import android.widget.TextView;
 
 /** NOVA AI splash: red planet zooms in, wordmark fades, loading bar fills, then Home. */
 public class SplashActivity extends Activity {
+    private Handler handler;
+    private boolean navigated = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -37,7 +39,7 @@ public class SplashActivity extends Activity {
         title.startAnimation(fade);
 
         ProgressBar bar = findViewById(R.id.splashProgress);
-        Handler handler = new Handler(getMainLooper());
+        handler = new Handler(getMainLooper());
         final int[] progress = {0};
         Runnable tick = new Runnable() {
             @Override public void run() {
@@ -50,8 +52,20 @@ public class SplashActivity extends Activity {
         handler.post(tick);
 
         handler.postDelayed(() -> {
-            startActivity(new Intent(this, MainActivity.class));
+            if (navigated || isFinishing() || isDestroyed()) return;
+            navigated = true;
+            Intent out = new Intent(this, MainActivity.class);
+            String action = getIntent() == null ? null : getIntent().getStringExtra("nova_action");
+            if ("voice".equals(action) || "chat".equals(action) || "vision".equals(action)) {
+                out.putExtra("nova_action", action);
+            }
+            startActivity(out);
             finish();
         }, 2100);
+    }
+
+    @Override protected void onDestroy() {
+        if (handler != null) handler.removeCallbacksAndMessages(null);
+        super.onDestroy();
     }
 }

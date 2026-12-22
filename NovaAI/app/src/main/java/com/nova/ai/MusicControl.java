@@ -28,6 +28,7 @@ public class MusicControl {
     private static volatile boolean awaitingTitle = false;
     private static volatile boolean awaitingVideo = false;
     private static volatile boolean awaitingAccessSettings = false;
+    private static volatile long pendingAt = 0;
 
     private static final String KEY_LAST_SONG = "last_song_query";
     private static final String KEY_LAST_SONG_AT = "last_song_at";
@@ -35,6 +36,8 @@ public class MusicControl {
     private static final long CONTEXT_WINDOW_MS = 10 * 60 * 1000L;
 
     public static boolean hasPending() {
+        if ((awaitingTitle || awaitingAccessSettings)
+                && System.currentTimeMillis() - pendingAt > 180000) cancelPending();
         return awaitingTitle || awaitingAccessSettings;
     }
 
@@ -179,6 +182,7 @@ public class MusicControl {
     public static void askTitle(boolean video, AppControl.Reply reply) {
         awaitingTitle = true;
         awaitingVideo = video;
+        pendingAt = System.currentTimeMillis();
         reply.reply(video
                 ? "কোন ভিডিও চালাব? নামটা বলো।"
                 : "কোন গান চালাব? নামটা বলো।");
@@ -193,6 +197,7 @@ public class MusicControl {
     public static boolean handlePending(Context ctx, String raw,
                                         AppControl.Reply reply) {
         String cmd = raw.toLowerCase(Locale.ROOT).trim();
+        if (!hasPending()) return false;
         if (awaitingAccessSettings) {
             awaitingAccessSettings = false;
             if (VoiceSafety.isNo(raw) || VoiceSafety.isStopPhrase(raw)
@@ -306,7 +311,7 @@ public class MusicControl {
     public static void retryTap(Context ctx, String query,
                                 AppControl.Reply reply) {
         if (!accessOn(ctx)) {
-            awaitingAccessSettings = true;
+            awaitingAccessSettings = true; pendingAt = System.currentTimeMillis();
             reply.reply(accessOffText(query));
             return;
         }
@@ -352,7 +357,7 @@ public class MusicControl {
         }
         NovaAccessibilityService.log(ctx, "YouTube গান: " + query);
         if (!access) {
-            awaitingAccessSettings = true;
+            awaitingAccessSettings = true; pendingAt = System.currentTimeMillis();
             reply.reply(accessOffText(query));
             return;
         }
@@ -374,6 +379,9 @@ public class MusicControl {
                         NovaAccessibilityService.get();
                 if (svc == null) { r = "nosvc"; break; }
                 if (svc.isBankingApp()) { r = "banking"; break; }
+                if (!"com.google.android.youtube".equals(svc.currentPackage())) {
+                    r = "wrongapp"; NovaAccessibilityService.sleep(700); continue;
+                }
                 r = svc.clickFirstResult();
                 if ("ok".equals(r)) break;
                 NovaAccessibilityService.sleep(700);
@@ -383,7 +391,8 @@ public class MusicControl {
                 NovaAccessibilityService svc =
                         NovaAccessibilityService.get();
                 if (svc != null && !NovaAccessibilityService
-                        .isCancelled()) {
+                        .isCancelled()
+                        && "com.google.android.youtube".equals(svc.currentPackage())) {
                     svc.scroll(true);
                     NovaAccessibilityService.sleep(1200);
                     r = svc.clickFirstResult();
@@ -393,7 +402,7 @@ public class MusicControl {
             if ("ok".equals(r)) {
                 for (int i = 0; i < 4 && !playing; i++) {
                     NovaAccessibilityService.sleep(600);
-                    playing = DeviceControl.isPlaying(ctx);
+                    playing = DeviceControl.isPlayingPackage(ctx, "com.google.android.youtube");
                 }
             }
             final String result = r;
@@ -406,6 +415,8 @@ public class MusicControl {
                             : "🎵 \"" + q + "\"-এর প্রথম ভিডিওতে "
                                     + "চাপ দিলাম। না চললে বলো: চালাও "
                                     + "— আবার চাপ দেব।");
+                } else if ("wrongapp".equals(result)) {
+                    reply.reply("YouTube screen-এ নেই বলে অন্য app-এ চাপ দিলাম না। YouTube খুলে আবার বলো: চালাও");
                 } else if ("banking".equals(result)) {
                     reply.reply("এটা ব্যাংক/টাকার অ্যাপ মনে হচ্ছে — "
                             + "এখানে আমি চাপ দেব না।");

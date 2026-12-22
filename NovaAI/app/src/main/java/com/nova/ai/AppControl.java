@@ -32,10 +32,17 @@ public class AppControl {
 
     private static Runnable pendingAction;
     private static String pendingDesc = "";
+    private static long pendingAt = 0;
     private static volatile boolean busy = false; // multi-step task running
 
     /** True while a multi-step app task runs (voice waits, v3.8). */
     public static boolean isBusy() { return busy; }
+    public static boolean hasPending() {
+        if (pendingAction != null && System.currentTimeMillis() - pendingAt > 120000) {
+            pendingAction = null; pendingDesc = "";
+        }
+        return pendingAction != null;
+    }
 
     private static void runTask(Runnable r) {
         new Thread(() -> {
@@ -78,6 +85,7 @@ public class AppControl {
     private static void askConfirm(String desc, Runnable action, Reply reply) {
         pendingAction = action;
         pendingDesc = desc;
+        pendingAt = System.currentTimeMillis();
         reply.reply("⚠ " + desc + " — এটা করার আগে তোমার অনুমতি লাগবে। "
                 + "করব? বলো: হ্যাঁ / না");
     }
@@ -163,7 +171,7 @@ public class AppControl {
         // --- confirmation answer for a pending dangerous action ---
         // v4.2: check negation BEFORE yes — "করো না" / "পাঠাও না"
         // must never execute the pending action.
-        if (pendingAction != null) {
+        if (hasPending()) {
             if (VoiceSafety.isNo(raw)) {
                 pendingAction = null;
                 pendingDesc = "";
@@ -684,6 +692,11 @@ runTask(() -> whatsappMessage(ctx, svc, contact, message, reply));
                 "WhatsApp মেসেজ পাঠানো: \"" + message + "\""
                         + (contact.isEmpty() ? "" : " (" + contact + "-কে)"),
                 () -> {
+                    if (!"com.whatsapp".equals(svc.currentPackage())
+                            || (!contact.isEmpty() && !svc.hasText(contact))) {
+                        replyMain(reply, "WhatsApp chat বদলে গেছে বলে পাঠালাম না। ঠিক chat খুলে আবার বলো।");
+                        return;
+                    }
                     String r = svc.clickByText("Send", true);
                     if (!r.equals("ok")) r = svc.clickByText("পাঠান", true);
                     replyMain(reply, r.equals("ok")
@@ -782,8 +795,8 @@ runTask(() -> whatsappMessage(ctx, svc, contact, message, reply));
                 String low = label.toLowerCase(Locale.ROOT);
                 int score = 0;
                 if (low.equals(want)) score = 100;
-                else if (low.startsWith(want)) score = 80;
-                else if (low.contains(want)) score = 60;
+                else if (want.length() >= 3 && low.startsWith(want)) score = 80;
+                else if (want.length() >= 4 && low.contains(want)) score = 60;
                 else if (want.contains(low) && low.length() > 2) score = 40;
                 if (score > bestScore) {
                     bestScore = score;
@@ -1002,6 +1015,10 @@ runTask(() -> whatsappMessage(ctx, svc, contact, message, reply));
                     + "Settings-এ key বসাও।");
             return;
         }
+        if (svc.isBankingApp() || svc.screenHasPassword()) {
+            replyMain(reply, "ব্যাংক/password screen-এ আমি কাজ বা screen পড়া করব না।");
+            return;
+        }
         List<String> screen = svc.readScreenTexts(30);
         StringBuilder sb = new StringBuilder();
         for (String t : screen) sb.append(t).append(" | ");
@@ -1023,14 +1040,18 @@ runTask(() -> whatsappMessage(ctx, svc, contact, message, reply));
             int a = out.indexOf('[');
             int b = out.lastIndexOf(']');
             if (a < 0 || b <= a) throw new Exception("no plan");
-            steps = new JSONArray(out.substring(a, b + 1));
+            JSONArray parsed = new JSONArray(out.substring(a, b + 1));
+            steps = new JSONArray();
+            for (int i = 0; i < parsed.length() && steps.length() < 12; i++) {
+                JSONObject st = parsed.optJSONObject(i);
+                if (st != null) steps.put(st);
+            }
         } catch (Exception e) {
             replyMain(reply, "কাজটা ভাঙতে পারলাম না। ছোট করে বলো, "
                     + "যেমন: কাজ করো: YouTube খুলে গান search করো");
             return;
         }
-        NovaAccessibilityService.log(ctx, "কাজ শুরু: " + task
-                + " (" + steps.length() + " ধাপ)");
+        NovaAccessibilityService.log(ctx, "কাজ শুরু (" + steps.length() + " ধাপ)");
         runSteps(ctx, svc, steps, 0, task, reply,
                 System.currentTimeMillis() + 90000);
     }
@@ -1043,7 +1064,7 @@ runTask(() -> whatsappMessage(ctx, svc, contact, message, reply));
             return;
         }
         if (index >= steps.length() || System.currentTimeMillis() > deadline) {
-            NovaAccessibilityService.log(ctx, "কাজ শেষ: " + task);
+            NovaAccessibilityService.log(ctx, "কাজ শেষ");
             replyMain(reply, "কাজটা করে দিলাম ✓ আর কিছু করতে হলে বলো।");
             return;
         }
@@ -1054,8 +1075,7 @@ runTask(() -> whatsappMessage(ctx, svc, contact, message, reply));
         }
         String action = step.optString("action", "").trim();
         String value = step.optString("value", "").trim();
-        NovaAccessibilityService.log(ctx, "ধাপ " + (index + 1) + ": "
-                + action + " " + value);
+        NovaAccessibilityService.log(ctx, "ধাপ " + (index + 1) + ": " + action);
         switch (action) {
             case "open_app":
                 if (!openAppFuzzy(ctx, value, null)) {
@@ -1104,8 +1124,9 @@ runTask(() -> whatsappMessage(ctx, svc, contact, message, reply));
                     return;
                 }
                 NovaAccessibilityService.sleep(700);
-                svc.pressEnter();
-                NovaAccessibilityService.sleep(1200);
+                // No Enter in planner: Enter can send/submit. A later
+                // click step (Search) is confirmation-gated if dangerous.
+                NovaAccessibilityService.sleep(500);
                 break;
             }
             case "scroll":

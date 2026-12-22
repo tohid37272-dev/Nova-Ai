@@ -88,17 +88,26 @@ public class VoiceSafety {
     }
 
     /**
-     * Clear affirmative only. Negation wins over everything, and
-     * matching is by whole token/phrase, not substring.
+     * Clear affirmative only: a short explicit confirmation. A long
+     * unrelated sentence containing করো/পাঠাও/send must never execute
+     * a pending dangerous action. Negation wins over everything.
      */
     public static boolean isYes(String raw) {
         if (hasNegation(raw)) return false;
         String n = normalize(raw);
+        if (n.isEmpty()) return false;
+        String[] toks = n.split(" ");
+        if (toks.length > 4) return false;
         if (hasPhrase(n, "ঠিক আছে", "পাঠিয়ে দাও", "করে দাও",
-                "হ্যাঁ করো", "হ্যাঁ পাঠাও")) {
-            return true;
+                "হ্যাঁ করো", "হ্যাঁ পাঠাও", "হ্যাঁ ঠিক আছে",
+                "ok send", "yes send", "হ্যাঁ পাঠিয়ে দাও")) {
+            return toks.length <= 4;
         }
-        return hasToken(n, "হ্যাঁ", "হ্যা", "yes", "ok", "okay",
-                "করো", "পাঠাও", "send");
+        if (toks.length == 1) {
+            return hasToken(n, "হ্যাঁ", "হ্যা", "yes", "ok", "okay",
+                    "করো", "পাঠাও", "send");
+        }
+        return hasToken(n, "হ্যাঁ", "হ্যা", "yes")
+                && hasToken(n, "করো", "পাঠাও", "send", "ঠিক");
     }
 }

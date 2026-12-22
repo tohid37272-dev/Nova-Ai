@@ -27,12 +27,12 @@ public class Expenses {
     /** Parse "খরচ ৫০০ বাজার" / "আজ ২০০ টাকা খরচ" / "expense 300 food". Returns item or null. */
     public static JSONObject parseAndAdd(Context ctx, String raw) {
         String en = bnToEn(raw);
-        Matcher m = Pattern.compile("(\\d+(?:\\.\\d+)?)").matcher(en);
+        Matcher m = Pattern.compile("(\\d{1,9}(?:\\.\\d{1,2})?)").matcher(en);
         if (!m.find()) return null;
         double amount;
         try { amount = Double.parseDouble(m.group(1)); } catch (Exception e) { return null; }
-        if (amount <= 0) return null;
-        String cat = en.replaceAll("[0-9.]+", " ")
+        if (amount <= 0 || amount > 100000000 || Double.isNaN(amount) || Double.isInfinite(amount)) return null;
+        String cat = en.substring(0, m.start()) + " " + en.substring(m.end())
                 .replace("খরচ", " ").replace("টাকা", " ").replace("আজ", " ")
                 .replace("expense", " ").replace("spent", " ").replace("taka", " ")
                 .replaceAll("\\s+", " ").trim();
@@ -41,7 +41,7 @@ public class Expenses {
         JSONArray arr = Store.list(ctx, Store.EXPENSES);
         JSONObject o = new JSONObject();
         try {
-            o.put("id", System.currentTimeMillis());
+            o.put("id", Store.newId());
             o.put("amount", amount);
             o.put("category", cat);
             o.put("ts", System.currentTimeMillis());
@@ -84,7 +84,8 @@ public class Expenses {
     }
 
     public static String fmt(double v) {
-        if (v == Math.floor(v)) return String.valueOf((long) v);
+        if (Double.isNaN(v) || Double.isInfinite(v)) return "0";
+        if (v == Math.floor(v) && Math.abs(v) < 1e15) return String.valueOf((long) v);
         return String.format(java.util.Locale.US, "%.2f", v);
     }
 }
