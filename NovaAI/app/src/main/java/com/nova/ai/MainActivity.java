@@ -747,6 +747,7 @@ public class MainActivity extends Activity {
             PhoneControl.cancelPending();
             MusicControl.cancelPending();
             PowerCommands.cancelPending();
+            VideoMaker.cancel();
             reply("ঠিক আছে, থামলাম। আবার কথা বলতে mic-এ চাপ দাও, "
                     + "বা বাইরে থাকলে বলো: Hey Nova");
             if (voiceOrigin) {
@@ -769,6 +770,9 @@ public class MainActivity extends Activity {
         if (CommandRoutines.handle(this, raw, replyCb,
                 (command, r) -> routeCanonical(command, originVoice), this::hasAnyPending)) return;
         if (PowerCommands.handleStatus(this, raw, replyCb)) return;
+
+        // v4.7: AI Video Generator ("ভিডিও বানাও <topic>")
+        if (VideoGen.handle(this, raw, replyCb)) return;
 
         // v4.4: smart music/YouTube intent + everyday power
         // (lists, timer, news, navigation, read-aloud). Before

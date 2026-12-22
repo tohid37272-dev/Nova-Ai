@@ -33,7 +33,7 @@ public class IntentFallback {
     public static final Set<String> ACTIONS = new HashSet<>(Arrays.asList(
             "open_app", "youtube_play", "youtube_search", "call", "sms",
             "note", "reminder", "timer", "torch", "volume", "media",
-            "weather", "news", "big_task", "chat"));
+            "weather", "news", "big_task", "make_video", "chat"));
 
     public static class Intent {
         public String action = "";
@@ -125,6 +125,7 @@ public class IntentFallback {
             case "reminder":
             case "timer":
             case "big_task":
+            case "make_video":
                 return !first(in.text, in.entity).isEmpty();
             case "sms":
                 return !first(in.entity, in.app).isEmpty() && !in.text.isEmpty();
@@ -188,6 +189,7 @@ public class IntentFallback {
                         : entity + " আবহাওয়া কেমন";
             case "news": return "আজকের খবর বলো";
             case "big_task": return "বড় কাজ: " + text;
+            case "make_video": return "ভিডিও বানাও " + text;
             default: return null;
         }
     }
@@ -213,7 +215,8 @@ public class IntentFallback {
                 Future<String> future = exec.submit(() -> GeminiClient.ask(app, apiKey, model,
                         "Classify the user's Bengali/English phone command. Reply ONLY strict JSON "
                                 + "{\"action\":\"...\",\"entity\":\"...\",\"app\":\"...\",\"text\":\"...\"}. "
-                                + "Allowed action values ONLY: open_app,youtube_play,youtube_search,call,sms,note,reminder,timer,torch,volume,media,weather,news,big_task,chat. "
+                                + "Allowed action values ONLY: open_app,youtube_play,youtube_search,call,sms,note,reminder,timer,torch,volume,media,weather,news,big_task,make_video,chat. "
+                                + "make_video is only for creating/generating a new video on a topic (text=topic), never for playing an existing video. "
                                 + "Use chat for questions, statements, negated commands, banking/payment/password/delete/install/post requests, or anything not clearly one allowed action. "
                                 + "entity is target/name/city/number/direction. app is app name. text is message/title/note/reminder/task. Do not invent missing names or numbers.",
                         raw));

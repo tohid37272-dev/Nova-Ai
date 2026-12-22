@@ -308,7 +308,15 @@ public class FeaturesActivity extends Activity {
             {"📄", "ফাইল পড়ো", "file"},
         };
         addGrid(box, moved, false);
-        TextView h46 = label("নতুন power (v4.6)", 16, 0xFFFF5A6A, true);
+        TextView h47 = label("নতুন power (v4.7)", 16, 0xFFFF5A6A, true);
+        h47.setPadding(0, dp(18), 0, 0);
+        box.addView(h47);
+        String[][] fresh47 = {
+            {"🎬", "AI Video Generator", "videogen"},
+            {"🗂", "আমার বানানো ভিডিও", "videohistory"},
+        };
+        addGrid(box, fresh47, true);
+        TextView h46 = label("আগের power (v4.6)", 16, 0xFFFF5A6A, true);
         h46.setPadding(0, dp(18), 0, 0);
         box.addView(h46);
         String[][] fresh46 = {
@@ -448,6 +456,15 @@ public class FeaturesActivity extends Activity {
             case "voicecall":
                 startActivity(new Intent(this, VoiceConversationActivity.class));
                 break;
+            case "videogen":
+                startActivity(new Intent(this, VideoGenActivity.class));
+                break;
+            case "videohistory": {
+                Intent vi = new Intent(this, VideoGenActivity.class);
+                vi.putExtra("history_only", true);
+                startActivity(vi);
+                break;
+            }
             case "screen": openMainAction("screen"); break;
             case "briefing": case "remember": case "weather":
             case "imagegen": case "file":

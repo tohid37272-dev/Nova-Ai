@@ -136,6 +136,12 @@
             android:name=".FeaturesActivity"
             android:exported="false" />
 
+        <!-- v4.7: AI Video Generator (on-phone MP4 assembly) -->
+        <activity
+            android:name=".VideoGenActivity"
+            android:exported="false"
+            android:launchMode="singleTop" />
+
         <!-- v3.9: Big Task agent screen + foreground service -->
         <activity
             android:name=".BigTaskActivity"

@@ -109,6 +109,8 @@ public class SharedCommands {
         // v4.5: "setup ঠিক আছে কিনা বলো"
         if (SetupCheck.handle(ctx, raw, reply)) return true;
         if (handlePhone(ctx, raw, reply)) return true;
+        // v4.7: AI Video Generator voice command
+        if (VideoGen.handle(ctx, raw, reply)) return true;
         // v4.4: smart music/YouTube + lists/timer/news/navigation
         if (MusicControl.handle(ctx, raw, reply)) return true;
         if (PowerCommands.handle(ctx, raw, reply)) return true;
