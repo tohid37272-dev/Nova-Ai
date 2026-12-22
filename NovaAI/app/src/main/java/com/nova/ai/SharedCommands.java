@@ -104,6 +104,8 @@ public class SharedCommands {
                                  AppControl.Reply reply) {
         String cmd = raw.toLowerCase(Locale.ROOT).trim();
 
+        // v4.5: "setup ঠিক আছে কিনা বলো"
+        if (SetupCheck.handle(ctx, raw, reply)) return true;
         if (handlePhone(ctx, raw, reply)) return true;
         // v4.4: smart music/YouTube + lists/timer/news/navigation
         if (MusicControl.handle(ctx, raw, reply)) return true;
@@ -127,7 +129,7 @@ public class SharedCommands {
                     new Locale("bn", "BD")).format(new Date()));
             return true;
         }
-        if (any(cmd, "ব্যাটারি কত", "ব্যাটারি", "battery", "চার্জ কত")) {
+        if (any(cmd, "ব্যাটারি কত", "battery কত", "চার্জ কত", "ব্যাটারি দেখো")) {
             int level = batteryLevel(ctx);
             reply.reply(level >= 0
                     ? "ব্যাটারিতে এখন " + level + "% চার্জ আছে।"
@@ -239,7 +241,7 @@ public class SharedCommands {
 
         // --- prayer / expenses ---
         if (any(cmd, "নামাজের সময়", "নামাজ কয়টায়", "নামাজ কখন",
-                "prayer time", "ওয়াক্ত")) {
+                "prayer time", "নামাজের ওয়াক্ত", "ওয়াক্ত কখন")) {
             reply.reply(PrayerTimes.summary(ctx));
             return true;
         }
@@ -248,7 +250,8 @@ public class SharedCommands {
             reply.reply(Expenses.summary(ctx));
             return true;
         }
-        if (any(cmd, "খরচ", "expense", "spent")) {
+        if (any(cmd, "খরচ", "expense", "spent")
+                && cmd.matches(".*[0-9০-৯].*")) {
             JSONObject o = Expenses.parseAndAdd(ctx, raw);
             if (o != null) {
                 reply.reply("খরচ সেভ হলো: "
@@ -262,7 +265,8 @@ public class SharedCommands {
         }
 
         // --- weather (async, reply when ready) ---
-        if (any(cmd, "আবহাওয়া", "আবহাওয়া", "weather")) {
+        if (any(cmd, "আবহাওয়া কেমন", "আবহাওয়া কেমন", "আবহাওয়া কী",
+                "আবহাওয়া বলো", "weather কেমন", "আজকের আবহাওয়া")) {
             weather(ctx, cmd, reply);
             return true;
         }

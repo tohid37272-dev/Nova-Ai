@@ -286,40 +286,63 @@ public class NovaAccessibilityService extends AccessibilityService {
     }
 
     /**
-     * v3.8: tap the first big result row on screen (e.g. first YouTube
-     * video after a search). Picks the topmost wide clickable node with
-     * real text, skipping search bars / chips. Returns ok/notfound/banking.
+     * v4.5: tap the first real result row (e.g. first YouTube video
+     * after a search). v4.4 required a wide+tall CLICKABLE node with
+     * its own long label — on Md's phone the tap failed, because
+     * YouTube result rows often keep the title in a child node and
+     * the row itself may not report clickable. Now: any large row
+     * below the app bar whose subtree has a real title counts, ads
+     * and chips are skipped, and the tap lands as a gesture on the
+     * thumbnail area. Returns ok/notfound/banking.
      */
     public String clickFirstResult() {
         if (isBankingApp()) return "banking";
-        int screenW = getResources().getDisplayMetrics().widthPixels;
-        AccessibilityNodeInfo best = null;
+        android.util.DisplayMetrics dm =
+                getResources().getDisplayMetrics();
+        int screenW = dm.widthPixels;
+        int screenH = dm.heightPixels;
+        float density = dm.density;
         Rect bestRect = null;
+        double bestScore = -1;
         java.util.ArrayDeque<AccessibilityNodeInfo> stack =
                 new java.util.ArrayDeque<>();
         AccessibilityNodeInfo rootNode = root();
         if (rootNode != null) stack.push(rootNode);
         int guard = 0;
-        while (!stack.isEmpty() && guard++ < 600) {
+        while (!stack.isEmpty() && guard++ < 900) {
             AccessibilityNodeInfo n = stack.pop();
             if (n == null) continue;
             Rect r = new Rect();
             n.getBoundsInScreen(r);
-            String t = n.getText() == null ? "" : n.getText().toString().trim();
-            String d = n.getContentDescription() == null ? ""
-                    : n.getContentDescription().toString().trim();
-            String label = t.length() >= d.length() ? t : d;
-            boolean wide = r.width() > screenW * 0.55;
-            boolean tall = r.height() > 90;
-            boolean belowTop = r.top > 220;
-            String low = label.toLowerCase(Locale.ROOT);
-            boolean junk = low.contains("search") || low.contains("খুঁজুন")
-                    || label.length() < 8;
-            if (n.isClickable() && wide && tall && belowTop && !junk
-                    && !isDangerousText(label)) {
-                if (bestRect == null || r.top < bestRect.top) {
-                    best = n;
-                    bestRect = r;
+            boolean wide = r.width() > screenW * 0.45;
+            boolean tall = r.height() > 52 * density;
+            boolean notWholeScreen = r.height() < screenH * 0.62;
+            boolean belowBar = r.top > 52 * density;
+            boolean aboveNav = r.bottom < screenH - 24 * density;
+            if (wide && tall && notWholeScreen && belowBar && aboveNav
+                    && n.isVisibleToUser()) {
+                String label = subtreeLabel(n, 0);
+                String low = label.toLowerCase(Locale.ROOT);
+                boolean junk = label.length() < 8
+                        || low.contains("search")
+                        || low.contains("খুঁজুন")
+                        || low.contains("sponsored")
+                        || low.contains("বিজ্ঞাপন")
+                        || low.startsWith("ad ")
+                        || low.contains("shorts")
+                        || isDangerousText(label);
+                if (!junk) {
+                    // Topmost real row wins; clickable + wider +
+                    // taller break ties. Rows starting higher on
+                    // screen are the first results.
+                    double score = (screenH - r.top)
+                            + (n.isClickable() ? 400 : 0)
+                            + r.width() * 0.2
+                            + Math.min(r.height(), 320 * density) * 0.3;
+                    if (score > bestScore) {
+                        bestScore = score;
+                        bestRect = new Rect(r);
+                    }
                 }
             }
             for (int i = 0; i < n.getChildCount(); i++) {
@@ -327,10 +350,36 @@ public class NovaAccessibilityService extends AccessibilityService {
                 if (c != null) stack.push(c);
             }
         }
-        if (best == null) return "notfound";
-        boolean ok = clickNode(best);
+        if (bestRect == null) return "notfound";
+        // Gesture tap on the thumbnail/title area of the row.
+        int x = bestRect.left + (int) (bestRect.width() * 0.38);
+        int y = bestRect.top + (int) (bestRect.height() * 0.42);
+        boolean ok = tap(x, y);
         if (ok) log(this, "প্রথম result-এ চাপ দিলাম");
         return ok ? "ok" : "notfound";
+    }
+
+    /** Longest visible text in a subtree (result-row title hunt). */
+    private String subtreeLabel(AccessibilityNodeInfo node, int depth) {
+        if (node == null || depth > 4) return "";
+        String best = "";
+        if (!node.isPassword()) {
+            CharSequence t = node.getText();
+            if (t != null && t.toString().trim().length()
+                    > best.length()) {
+                best = t.toString().trim();
+            }
+            CharSequence d = node.getContentDescription();
+            if (d != null && d.toString().trim().length()
+                    > best.length()) {
+                best = d.toString().trim();
+            }
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            String child = subtreeLabel(node.getChild(i), depth + 1);
+            if (child.length() > best.length()) best = child;
+        }
+        return best;
     }
 
     // ---------- type ----------

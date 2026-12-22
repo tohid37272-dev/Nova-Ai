@@ -80,8 +80,15 @@ public class GeminiClient {
         conn.setConnectTimeout(20000);
         conn.setReadTimeout(60000);
 
+        // v4.5: explicit output budget. Without it, thinking models
+        // could spend the default budget and replies arrived cut
+        // mid-sentence ("আরে দোস্ত! এমন"). 2048 tokens is plenty for
+        // a spoken reply and keeps sentences complete.
         JSONObject body = new JSONObject().put("contents",
-                new JSONArray().put(new JSONObject().put("parts", parts)));
+                new JSONArray().put(new JSONObject().put("parts", parts)))
+                .put("generationConfig", new JSONObject()
+                        .put("maxOutputTokens", 2048)
+                        .put("temperature", 0.7));
         OutputStream os = conn.getOutputStream();
         os.write(body.toString().getBytes("UTF-8"));
         os.close();
@@ -109,8 +116,43 @@ public class GeminiClient {
         }
 
         JSONObject res = new JSONObject(sb.toString());
-        return res.getJSONArray("candidates").getJSONObject(0)
-                .getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text").trim();
+        JSONObject cand = res.getJSONArray("candidates").getJSONObject(0);
+        StringBuilder text = new StringBuilder();
+        JSONArray outParts = cand.getJSONObject("content")
+                .optJSONArray("parts");
+        if (outParts != null) {
+            for (int i = 0; i < outParts.length(); i++) {
+                JSONObject part = outParts.optJSONObject(i);
+                if (part != null) text.append(part.optString("text"));
+            }
+        }
+        String out = text.toString().trim();
+        if ("MAX_TOKENS".equals(cand.optString("finishReason"))) {
+            out = cleanTruncated(out);
+        }
+        return out;
+    }
+
+    /**
+     * If the model still ran out of budget, trim to the last
+     * complete sentence instead of speaking a cut-off fragment.
+     * Pure function — harness-tested.
+     */
+    public static String cleanTruncated(String text) {
+        if (text == null) return "";
+        String t = text.trim();
+        if (t.isEmpty()) return t;
+        char last = t.charAt(t.length() - 1);
+        if (last == '।' || last == '.' || last == '!' || last == '?'
+                || last == '…' || last == '"') {
+            return t;
+        }
+        int cut = Math.max(t.lastIndexOf('।'),
+                Math.max(t.lastIndexOf('.'),
+                        Math.max(t.lastIndexOf('!'),
+                                t.lastIndexOf('?'))));
+        if (cut >= 8 && cut > t.length() * 0.2) return t.substring(0, cut + 1).trim();
+        return t + "…";
     }
 
     public static class ImageResult {

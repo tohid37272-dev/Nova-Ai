@@ -55,26 +55,48 @@ public class Personality {
             case TEACHER:
                 return "শিক্ষক — ধীরে, সহজ করে বুঝিয়ে বলবে, উদাহরণ দেবে।";
             default:
-                return "সেরা বন্ধু — উষ্ণ, মজার, আসল অনুভূতি নিয়ে কথা বলবে।";
+                return "বন্ধু — উষ্ণ, ভদ্র (তুমি করে), হালকা মজা; কাজ ব্যর্থ হলে joke নয়, সমাধান বলবে।";
         }
     }
 
-    /** System-prompt persona line for Gemini. */
+    /**
+     * System-prompt persona line for Gemini.
+     * v4.5 (Md's phone test): replies had become over-jokey, used
+     * তুই and mocking words ("আরে পাগল!", "আরে বোকা"). Every mode
+     * now: warm, respectful তুমি form, short confirmations, light
+     * humour only when things worked — never when a command failed,
+     * never insulting, never তুই. NOVA also never claims she cannot
+     * touch the screen: with অ্যাপ কন্ট্রোল (Accessibility) on she
+     * taps inside apps; when it is off she says so with the steps.
+     */
     public static String prompt(String mode) {
+        String base = "Always address the user respectfully as তুমি "
+                + "(never তুই, never mocking words like পাগল/বোকা). "
+                + "Keep replies short and clear enough to speak aloud. "
+                + "Light humour is fine when things worked, but never "
+                + "joke when a command failed — apologise briefly and "
+                + "say the next step instead. Never claim you cannot "
+                + "touch the screen: with App Control (Accessibility) "
+                + "on you tap inside apps for the user; if it is off, "
+                + "say so plainly with the enable steps (Menu, App "
+                + "Control, Installed apps, NOVA AI, On, Allow). "
+                + "Finish every sentence completely. ";
         switch (mode) {
             case BOSS:
-                return "Personality: FRIDAY-style assistant - short, precise, "
-                        + "no extras. Call the user Boss.";
+                return base + "Personality: FRIDAY-style assistant - "
+                        + "short, precise, no extras. Call the user Boss.";
             case CARE:
-                return "Personality: a caring, gentle companion who pays "
-                        + "attention to the user's feelings and encourages them.";
+                return base + "Personality: a caring, gentle companion "
+                        + "who pays attention to the user's feelings "
+                        + "and encourages them.";
             case TEACHER:
-                return "Personality: a kind teacher. Explain things slowly "
-                        + "and simply, step by step, with a small example. "
-                        + "Ask a short check question when it helps learning.";
+                return base + "Personality: a kind teacher. Explain "
+                        + "things slowly and simply, step by step, with "
+                        + "a small example. Ask a short check question "
+                        + "when it helps learning.";
             default:
-                return "Personality: the user's best friend - warm, fun, "
-                        + "with real feelings: happy, sad, joking.";
+                return base + "Personality: the user's warm, friendly "
+                        + "companion - kind, encouraging, gently fun.";
         }
     }
 

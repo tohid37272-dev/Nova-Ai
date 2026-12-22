@@ -501,6 +501,19 @@
             android:textStyle="bold" />
 
         <TextView
+            android:id="@+id/voiceReplyText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/glass_card"
+            android:gravity="center"
+            android:maxLines="6"
+            android:padding="16dp"
+            android:text="🎙 Voice আলাদা, messenger আলাদা — মুখে যা বলবে তা chat-এ message হবে না।"
+            android:textColor="#FFFFFF"
+            android:textSize="16sp" />
+
+        <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"

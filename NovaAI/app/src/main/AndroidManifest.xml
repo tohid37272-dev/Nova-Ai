@@ -185,6 +185,18 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+        <!-- v4.5: Quick Settings tile — one tap starts voice -->
+        <service
+            android:name=".NovaTileService"
+            android:exported="true"
+            android:icon="@drawable/nova_icon"
+            android:label="NOVA AI"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <!-- v3.7: App Control — work inside other apps (Accessibility) -->
         <service
             android:name=".NovaAccessibilityService"

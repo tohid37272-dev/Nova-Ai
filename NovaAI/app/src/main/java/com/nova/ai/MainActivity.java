@@ -92,6 +92,12 @@ public class MainActivity extends Activity {
     private boolean resumed = false;
     private boolean voiceActive = false;
     private boolean voiceSession = false; // v3.8: stays on until Md says stop
+    // v4.5 (Md, asked twice): voice and messenger are SEPARATE
+    // systems. Spoken words/replies live only on the voice screen
+    // and are never written to typed-chat history/bubbles.
+    private boolean voiceOrigin = false;
+    private final java.util.List<String> voiceHistory =
+            new java.util.ArrayList<>();
     private int listenErrorRounds = 0;
     private boolean speakingActive = false;
     private boolean ttsReady = false;
@@ -281,9 +287,10 @@ public class MainActivity extends Activity {
             String wakeCmd = intent.getStringExtra(WakeWordService.EXTRA_COMMAND);
             intent.removeExtra(WakeWordService.EXTRA_COMMAND);
             if (wakeCmd != null && wakeCmd.trim().length() >= 2) {
-                showPanel(chatPanel);
+                // v4.5: background voice never writes to messenger.
+                showPanel(listeningPanel);
                 final String c = wakeCmd.trim();
-                chatScroll.postDelayed(() -> handleUserMessage(c), 400);
+                chatScroll.postDelayed(() -> handleVoiceMessage(c), 400);
                 return;
             }
             showPanel(listeningPanel);
@@ -382,8 +389,38 @@ public class MainActivity extends Activity {
         String text = box.getText().toString().trim();
         if (!text.isEmpty()) {
             box.setText("");
+            voiceOrigin = false; // typed messenger message
             showPanel(chatPanel);
             handleUserMessage(text);
+        }
+    }
+
+    /** v4.5: voice entry point — transcript/reply stay on voice screen. */
+    private void handleVoiceMessage(String raw) {
+        voiceOrigin = true;
+        showPanel(listeningPanel);
+        setVoiceTranscript(raw);
+        handleUserMessage(raw);
+    }
+
+    private void setVoiceTranscript(String text) {
+        TextView lt = findViewById(R.id.listenText);
+        if (lt != null) lt.setText(text);
+    }
+
+    private void setVoiceReply(String text) {
+        TextView vr = findViewById(R.id.voiceReplyText);
+        if (vr != null) vr.setText(text);
+    }
+
+    /** Show input/reply in the right system: voice vs messenger. */
+    private void notice(String text, boolean isUser) {
+        if (voiceOrigin) {
+            showPanel(listeningPanel);
+            if (isUser) setVoiceTranscript(text);
+            else setVoiceReply(text);
+        } else {
+            addBubble(text, isUser);
         }
     }
 
@@ -473,6 +510,14 @@ public class MainActivity extends Activity {
     }
 
     private void reply(String text) {
+        if (voiceOrigin) {
+            // v4.5: voice reply — voice screen + spoken, never a
+            // messenger bubble, never saved to chat history.
+            showPanel(listeningPanel);
+            setVoiceReply(text);
+            speak(text);
+            return;
+        }
         showPanel(chatPanel);
         addBubble(text, false);
         speak(text);
@@ -517,7 +562,7 @@ public class MainActivity extends Activity {
             }
             if (!watchdogNotice) {
                 watchdogNotice = true;
-                addBubble("শুনতে/বলতে সমস্যা হচ্ছে, আবার বলো।", false);
+                notice("শুনতে/বলতে সমস্যা হচ্ছে, আবার বলো।", false);
                 speakInternal("শুনতে সমস্যা হচ্ছে, আবার বলো।", true);
             } else {
                 setStatus("● Online");
@@ -555,7 +600,7 @@ public class MainActivity extends Activity {
                     "nova_" + speakGen);
             if (r == TextToSpeech.ERROR) {
                 speakingActive = false;
-                addBubble("গলা চালু হচ্ছে না — উত্তরটা লিখে দিলাম। "
+                notice("গলা চালু হচ্ছে না — উত্তরটা লিখে দিলাম। "
                         + "আবার বলো, আমি শুনছি।", false);
                 continueConversation();
             }
@@ -585,7 +630,7 @@ public class MainActivity extends Activity {
             busyWaitRounds++;
             if (busyWaitRounds > 300) {
                 busyWaitRounds = 0;
-                addBubble("কাজটা অনেকক্ষণ ধরে আটকে আছে মনে হচ্ছে — "
+                notice("কাজটা অনেকক্ষণ ধরে আটকে আছে মনে হচ্ছে — "
                         + "আমি আবার শুনছি। থামাতে বলো: থামো", false);
             } else {
                 chatScroll.postDelayed(this::continueConversation, 2000);
@@ -633,7 +678,7 @@ public class MainActivity extends Activity {
         if (wakeOn && (cmd.contains("sleep nova") || cmd.contains("ঘুমাও"))) {
             asleep = true;
             WakeWordService.stop(this);
-            addBubble(raw, true);
+            notice(raw, true);
             // v4.2: always leave a clear way back (no one-way trap).
             reply("ঠিক আছে, ঘুমাচ্ছি। Background listening বন্ধ হলো, "
                     + "তাই বাইরে থেকে Hey Nova শুনব না। আবার জাগাতে "
@@ -645,7 +690,7 @@ public class MainActivity extends Activity {
             if (cmd.contains("hey nova") || cmd.contains("হেই নোভা")
                     || cmd.contains("হে নোভা") || cmd.contains("নোভা") || cmd.contains("nova")) {
                 asleep = false;
-                addBubble(raw, true);
+                notice(raw, true);
                 // v4.2: waking by name also restores background listening.
                 WakeWordService.setEnabled(this, true);
                 if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
@@ -662,7 +707,7 @@ public class MainActivity extends Activity {
         // v4.2: only a BARE stop phrase ends the voice session.
         // "টর্চ বন্ধ করো" / "গান বন্ধ করো" must reach their handler.
         if (VoiceSafety.isStopPhrase(raw)) {
-            addBubble(raw, true);
+            notice(raw, true);
             voiceSession = false;
             NovaAccessibilityService.cancelTask();
             BigTaskEngine.cancel();
@@ -673,10 +718,13 @@ public class MainActivity extends Activity {
             PowerCommands.cancelPending();
             reply("ঠিক আছে, থামলাম। আবার কথা বলতে mic-এ চাপ দাও, "
                     + "বা বাইরে থাকলে বলো: Hey Nova");
+            if (voiceOrigin) {
+                chatScroll.postDelayed(() -> showPanel(homePanel), 1600);
+            }
             return;
         }
 
-        addBubble(raw, true);
+        notice(raw, true);
 
         // v3.7: App Control — work inside other apps (Accessibility)
         // (pending confirmations/dictation are checked inside first)
@@ -698,7 +746,7 @@ public class MainActivity extends Activity {
             if (lastSpoken.isEmpty()) {
                 reply("আগে তো কিছু বলিনি। বলো, কী করতে হবে?");
             } else {
-                addBubble(lastSpoken, false);
+                notice(lastSpoken, false);
                 speak(lastSpoken);
             }
             return;
@@ -719,37 +767,54 @@ public class MainActivity extends Activity {
             return;
         }
 
+        // v4.5: "setup ঠিক আছে কিনা বলো"
+        if (SetupCheck.handle(this, raw, this::reply)) return;
+
         if (handleV2Command(raw, cmd)) return;
 
-        if (containsAny(cmd, "youtube", "ইউটিউব")) {
-            openApp("com.google.android.youtube", "https://www.youtube.com", "Opening YouTube...");
-        } else if (containsAny(cmd, "facebook", "ফেসবুক", "ফেইসবুক")) {
-            openApp("com.facebook.katana", "https://www.facebook.com", "Opening Facebook...");
-        } else if (containsAny(cmd, "whatsapp", "হোয়াটসঅ্যাপ")) {
-            openApp("com.whatsapp", "https://www.whatsapp.com", "Opening WhatsApp...");
-        } else if (containsAny(cmd, "gmail", "জিমেইল", "ইমেইল")) {
-            openApp("com.google.android.gm", "https://mail.google.com", "Opening Gmail...");
-        } else if (containsAny(cmd, "map", "ম্যাপ")) {
-            openApp("com.google.android.apps.maps", "https://maps.google.com", "Opening Google Maps...");
-        } else if (containsAny(cmd, "play store", "প্লে স্টোর")) {
-            openApp("com.android.vending", "https://play.google.com/store", "Opening Play Store...");
-        } else if (containsAny(cmd, "camera", "ক্যামেরা")) {
+        // v4.5: app names need word-boundary mention + command
+        // verb. "আমি ইউটিউবার হতে চাই" / portfolio talk stays in
+        // chat; bare time/date/battery words are not commands.
+        if (IntentGuard.isAppOpenCommand(raw, "youtube", "ইউটিউব")) {
+            openApp("com.google.android.youtube", "https://www.youtube.com", "YouTube খুলছি...");
+        } else if (IntentGuard.isAppOpenCommand(raw, "facebook", "ফেসবুক", "ফেইসবুক")) {
+            openApp("com.facebook.katana", "https://www.facebook.com", "Facebook খুলছি...");
+        } else if (IntentGuard.isAppOpenCommand(raw, "whatsapp", "হোয়াটসঅ্যাপ")) {
+            openApp("com.whatsapp", "https://www.whatsapp.com", "WhatsApp খুলছি...");
+        } else if (IntentGuard.isAppOpenCommand(raw, "gmail", "জিমেইল")
+                || containsAny(cmd, "ইমেইল খোলো", "ইমেইল দেখাও")) {
+            openApp("com.google.android.gm", "https://mail.google.com", "Gmail খুলছি...");
+        } else if (IntentGuard.isAppOpenCommand(raw, "maps", "map", "ম্যাপ")) {
+            openApp("com.google.android.apps.maps", "https://maps.google.com", "Google Maps খুলছি...");
+        } else if (containsAny(cmd, "play store খোলো", "প্লে স্টোর খোলো",
+                "open play store")) {
+            openApp("com.android.vending", "https://play.google.com/store", "Play Store খুলছি...");
+        } else if (containsAny(cmd, "ক্যামেরা খোলো", "camera খোলো",
+                "open camera")) {
             startActivity(new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE));
             reply("ক্যামেরা খুলছি");
-        } else if (containsAny(cmd, "setting", "সেটিং")) {
+        } else if (containsAny(cmd, "settings খোলো", "সেটিংস খোলো",
+                "সেটিং খোলো", "open settings")) {
             startActivity(new Intent(Settings.ACTION_SETTINGS));
             reply("Settings খুলছি");
-        } else if (containsAny(cmd, "টর্চ", "flashlight", "torch")) {
-            toggleTorch(!(cmd.contains("বন্ধ") || cmd.contains("off")));
-        } else if (containsAny(cmd, "ব্যাটারি", "battery", "চার্জ")) {
+        } else if (IntentGuard.torchCommand(raw) != 0
+                || containsAny(cmd, "টর্চ", "flashlight", "torch")) {
+            int tc = IntentGuard.torchCommand(raw);
+            toggleTorch(tc != 0 ? tc > 0
+                    : !(cmd.contains("বন্ধ") || cmd.contains("off")));
+        } else if (containsAny(cmd, "ব্যাটারি কত", "battery কত",
+                "চার্জ কত", "ব্যাটারি দেখো")) {
             Intent battery = registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
             int level = battery != null ? battery.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) : -1;
             reply(level >= 0 ? "ব্যাটারিতে এখন " + level + "% চার্জ আছে।" : "ব্যাটারির তথ্য পেলাম না।");
-        } else if (containsAny(cmd, "সময়", "time", "কয়টা বাজে")) {
+        } else if (containsAny(cmd, "সময় কত", "কয়টা বাজে",
+                "what time", "সময় বলো")) {
             reply("এখন সময় " + new SimpleDateFormat("hh:mm a", Locale.US).format(new Date()));
-        } else if (containsAny(cmd, "তারিখ", "date", "আজ কত তারিখ")) {
+        } else if (containsAny(cmd, "তারিখ কত", "আজ কত তারিখ",
+                "what date", "তারিখ বলো")) {
             reply("আজ " + new SimpleDateFormat("dd MMMM yyyy, EEEE", new Locale("bn", "BD")).format(new Date()));
-        } else if (containsAny(cmd, "alarm", "অ্যালার্ম")) {
+        } else if (containsAny(cmd, "alarm দাও", "অ্যালার্ম দাও",
+                "alarm খোলো", "অ্যালার্ম খোলো")) {
             Intent i = new Intent(AlarmClock.ACTION_SET_ALARM);
             i.putExtra(AlarmClock.EXTRA_SKIP_UI, false);
             startActivity(i);
@@ -1215,7 +1280,7 @@ public class MainActivity extends Activity {
         NovaAccessibilityService svc = NovaAccessibilityService.get();
         if (android.os.Build.VERSION.SDK_INT < 28 || svc == null
                 || !NovaAccessibilityService.isEnabled(this)) {
-            addBubble("নিজে screenshot নিতে অ্যাপ কন্ট্রোল চালু লাগবে "
+            notice("নিজে screenshot নিতে অ্যাপ কন্ট্রোল চালু লাগবে "
                     + "(Menu → অ্যাপ কন্ট্রোল)। আপাতত screenshot-টা "
                     + "বেছে দাও, বুঝিয়ে বলছি।", false);
             startScreenshot();
@@ -1237,7 +1302,7 @@ public class MainActivity extends Activity {
         }
         boolean ok = svc.performGlobalAction(9);
         if (!ok) {
-            addBubble("Screenshot নিতে পারলাম না — স্ক্রিনটা হয়তো "
+            notice("Screenshot নিতে পারলাম না — স্ক্রিনটা হয়তো "
                     + "সুরক্ষিত। screenshot বেছে দাও, বুঝিয়ে বলছি।", false);
             startScreenshot();
             return;
@@ -1247,7 +1312,7 @@ public class MainActivity extends Activity {
         chatScroll.postDelayed(() -> {
             Bitmap bmp = latestScreenshotBitmap();
             if (bmp == null) {
-                addBubble("Screenshot-টা gallery-তে পেলাম না। "
+                notice("Screenshot-টা gallery-তে পেলাম না। "
                         + "বেছে দাও, বুঝিয়ে বলছি।", false);
                 startScreenshot();
                 return;
@@ -1314,7 +1379,7 @@ public class MainActivity extends Activity {
     private void analyzeBitmap(Bitmap bmp, String prompt, String userBubble) {
         if (bmp == null) { reply("ছবিটা পড়তে পারলাম না।"); return; }
         showPanel(chatPanel);
-        addBubble(userBubble, true);
+        notice(userBubble, true);
         final String geminiKey = pref(SettingsActivity.KEY_GEMINI);
         if (geminiKey.isEmpty()) {
             reply("ছবি দেখতে Gemini API key লাগবে — ⚙ Settings-এ বসাও।");
@@ -1341,7 +1406,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> { reply(answer); maybeQrAction(answer); });
             } catch (Exception e) {
                 runOnUiThread(() -> {
-                    addBubble("দুঃখিত, ছবিটা বুঝতে পারিনি। " + e.getMessage(), false);
+                    notice("দুঃখিত, ছবিটা বুঝতে পারিনি। " + e.getMessage(), false);
                     setStatus("● Online");
                     continueConversation(); // v4.2: mic reopens after error
                 });
@@ -1398,6 +1463,7 @@ public class MainActivity extends Activity {
 
     // ---------- Voice input ----------
     private void startVoiceInput() {
+        voiceOrigin = true;
         voiceSession = true;
         voiceActive = true;
         WakeWordService.setAppBusy(true);
@@ -1483,8 +1549,8 @@ public class MainActivity extends Activity {
                 ArrayList<String> heard = results.getStringArrayList(
                         SpeechRecognizer.RESULTS_RECOGNITION);
                 if (heard != null && !heard.isEmpty()) {
-                    showPanel(chatPanel);
                     if (voiceTyping) {
+                        showPanel(chatPanel);
                         voiceTyping = false;
                         String existing = chatInput.getText().toString().trim();
                         chatInput.setText(existing.isEmpty() ? heard.get(0)
@@ -1494,7 +1560,8 @@ public class MainActivity extends Activity {
                                 "লেখা বসেছে — Send চাপ দাও বা বদলাও",
                                 Toast.LENGTH_SHORT).show();
                     } else {
-                        handleUserMessage(heard.get(0));
+                        // v4.5: spoken words are NOT messenger messages.
+                        handleVoiceMessage(heard.get(0));
                     }
                 } else if (!voiceTyping && voiceSession && resumed) {
                     // Heard nothing: keep listening (v3.8).
@@ -1581,6 +1648,11 @@ public class MainActivity extends Activity {
         String action = intent.getStringExtra("nova_action");
         if (action != null) {
             intent.removeExtra("nova_action");
+            // v4.5: only voice/msgreply are voice-originated; every
+            // tapped/typed external action is messenger-side.
+            if (!action.equals("voice") && !action.equals("msgreply")) {
+                voiceOrigin = false;
+            }
             if (action.equals("voice")) {
                 showPanel(listeningPanel);
                 chatScroll.postDelayed(() -> startVoiceInput(), 500);
@@ -1608,7 +1680,8 @@ public class MainActivity extends Activity {
                 openFeatures("messages");
                 return;
             } else if (action.equals("msgreply")) {
-                showPanel(chatPanel);
+                voiceOrigin = true;
+                showPanel(listeningPanel);
                 org.json.JSONObject lastMsg =
                         MessageAssistant.lastMessage(this);
                 if (lastMsg != null) {
@@ -1698,6 +1771,7 @@ public class MainActivity extends Activity {
             if (sharedText != null && !sharedText.trim().isEmpty()) {
                 String shown = sharedText.trim();
                 if (shown.length() > 600) shown = shown.substring(0, 600) + "…";
+                voiceOrigin = false; // shared text = messenger
                 addBubble("📤 শেয়ার করেছি:\n" + shown, true);
                 String full = (subject != null && !subject.isEmpty() ? subject + "\n" : "")
                         + sharedText.trim();
@@ -1811,7 +1885,7 @@ public class MainActivity extends Activity {
             reply(Expenses.summary(this));
             return true;
         }
-        if (containsAny(cmd, "খরচ", "expense", "spent")) {
+        if (containsAny(cmd, "খরচ", "expense", "spent") && cmd.matches(".*[0-9০-৯].*")) {
             org.json.JSONObject o = Expenses.parseAndAdd(this, raw);
             if (o != null) {
                 reply("💰 খরচ সেভ হলো: " + Expenses.fmt(o.optDouble("amount"))
@@ -1840,7 +1914,7 @@ public class MainActivity extends Activity {
             return true;
         }
         // Prayer
-        if (containsAny(cmd, "নামাজের সময়", "নামাজ কয়টায়", "নামাজ কখন", "prayer time", "ওয়াক্ত")) {
+        if (containsAny(cmd, "নামাজের সময়", "নামাজ কয়টায়", "নামাজ কখন", "prayer time", "নামাজের ওয়াক্ত")) {
             reply(PrayerTimes.summary(this));
             return true;
         }
@@ -1878,7 +1952,7 @@ public class MainActivity extends Activity {
                 "কথা বলা বন্ধ করো")) {
             getSharedPreferences(SettingsActivity.PREFS, MODE_PRIVATE).edit()
                     .putBoolean(SettingsActivity.KEY_READ_ALOUD, false).apply();
-            addBubble("🔇 ঠিক আছে, এখন থেকে উত্তর শুধু লিখে দেব, পড়ে শোনাব না। "
+            notice("🔇 ঠিক আছে, এখন থেকে উত্তর শুধু লিখে দেব, পড়ে শোনাব না। "
                     + "আবার চালু করতে বলো: পড়ে শোনাও চালু করো", false);
             continueConversation(); // v4.2: mic reopens, voice stays on
             return true;
@@ -1920,7 +1994,7 @@ public class MainActivity extends Activity {
         }
 
         // Weather
-        if (containsAny(cmd, "আবহাওয়া", "আবহাওয়া", "weather")) {
+        if (containsAny(cmd, "আবহাওয়া কেমন", "আবহাওয়া কেমন", "আবহাওয়া কী", "আবহাওয়া বলো", "আজকের আবহাওয়া", "weather কেমন")) {
             weatherCommand(raw, cmd);
             return true;
         }
@@ -1973,7 +2047,7 @@ public class MainActivity extends Activity {
             return;
         }
         setStatus("● ছবি বানাচ্ছি... 🎨");
-        addBubble("🎨 ছবি বানাচ্ছি: " + prompt, false);
+        notice("🎨 ছবি বানাচ্ছি: " + prompt, false);
         new Thread(() -> {
             try {
                 GeminiClient.ImageResult res = GeminiClient.generateImage(geminiKey,
@@ -1987,7 +2061,7 @@ public class MainActivity extends Activity {
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
-                    addBubble("দুঃখিত, ছবি বানাতে পারিনি। " + e.getMessage(), false);
+                    notice("দুঃখিত, ছবি বানাতে পারিনি। " + e.getMessage(), false);
                     setStatus("● Online");
                     continueConversation();
                 });
@@ -2079,6 +2153,7 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) { }
         final String fileName = name;
         final String lower = name.toLowerCase(Locale.ROOT);
+        voiceOrigin = false; // picked file = messenger
         showPanel(chatPanel);
         addBubble("📄 ফাইল দিয়েছি: " + fileName, true);
         setStatus("● ফাইল পড়ছি... 📄");
@@ -2306,9 +2381,10 @@ public class MainActivity extends Activity {
 
     // ---------- Real AI brain: Gemini API (key + model set in Settings) ----------
     private void askAi(String question) {
+        final boolean voice = voiceOrigin;
         final String geminiKey = pref(SettingsActivity.KEY_GEMINI);
         if (geminiKey.isEmpty()) {
-            addBubble("এটা আমার offline command-এর বাইরে। আসল AI উত্তরের জন্য ⚙ Settings-এ গিয়ে " +
+            notice("এটা আমার offline command-এর বাইরে। আসল AI উত্তরের জন্য ⚙ Settings-এ গিয়ে " +
                     "নিজের Gemini API key বসাও। আপাতত আমি যেকোনো অ্যাপ খোলা, টর্চ, সময়-তারিখ, " +
                     "ব্যাটারি, অ্যালার্ম আর Google search করতে পারি।", false);
             continueConversation();
@@ -2333,15 +2409,24 @@ public class MainActivity extends Activity {
         if (pending > 0) sys.append(" The user has ").append(pending).append(" unfinished tasks.");
         sys.append(" Always reply in the same language the user used (Bengali, Hindi or English).")
            .append(" Keep answers short enough to be spoken aloud.");
-        // Recent conversation for context (last 6 messages before this one).
+        // Recent conversation for context. v4.5: voice and
+        // messenger keep separate context — voice turns are held
+        // in memory only, never in typed-chat history.
         StringBuilder context = new StringBuilder();
-        org.json.JSONArray hist = Store.list(this, Store.CHAT);
-        int from = Math.max(0, hist.length() - 7);
-        for (int i = from; i < hist.length() - 1; i++) {
-            org.json.JSONObject o = hist.optJSONObject(i);
-            if (o != null) {
-                context.append(o.optBoolean("user") ? "User: " : "NOVA: ")
-                       .append(o.optString("text")).append("\n");
+        if (voice) {
+            int from = Math.max(0, voiceHistory.size() - 6);
+            for (int i = from; i < voiceHistory.size(); i++) {
+                context.append(voiceHistory.get(i)).append("\n");
+            }
+        } else {
+            org.json.JSONArray hist = Store.list(this, Store.CHAT);
+            int from = Math.max(0, hist.length() - 7);
+            for (int i = from; i < hist.length() - 1; i++) {
+                org.json.JSONObject o = hist.optJSONObject(i);
+                if (o != null) {
+                    context.append(o.optBoolean("user") ? "User: " : "NOVA: ")
+                           .append(o.optString("text")).append("\n");
+                }
             }
         }
         final String system = sys.toString();
@@ -2350,10 +2435,19 @@ public class MainActivity extends Activity {
         new Thread(() -> {
             try {
                 String answer = GeminiClient.ask(this, geminiKey, model, system, fullQuestion);
-                runOnUiThread(() -> reply(answer));
+                runOnUiThread(() -> {
+                    if (voice) {
+                        voiceHistory.add("User: " + question);
+                        voiceHistory.add("NOVA: " + answer);
+                        while (voiceHistory.size() > 12) {
+                            voiceHistory.remove(0);
+                        }
+                    }
+                    reply(answer);
+                });
             } catch (Exception e) {
                 runOnUiThread(() -> {
-                    addBubble("দুঃখিত, AI উত্তর আনতে পারিনি। " + e.getMessage(), false);
+                    notice("দুঃখিত, AI উত্তর আনতে পারিনি। " + e.getMessage(), false);
                     setStatus("● Online");
                     continueConversation();
                 });

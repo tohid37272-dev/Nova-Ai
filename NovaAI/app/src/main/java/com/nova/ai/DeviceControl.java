@@ -110,7 +110,12 @@ public class DeviceControl {
             return true;
         }
 
-        // --- torch on AND off ---
+        // --- torch on AND off (v4.5: টাচ/টস/টচ STT variants) ---
+        int torchCmd = IntentGuard.torchCommand(raw);
+        if (torchCmd != 0) {
+            reply.reply(torch(ctx, torchCmd > 0));
+            return true;
+        }
         if (any(cmd, "টর্চ", "torch", "flashlight")) {
             boolean off = any(cmd, "বন্ধ", "নিভা", "off");
             reply.reply(torch(ctx, !off));
@@ -140,6 +145,12 @@ public class DeviceControl {
         if (any(cmd, "ভলিউম কমাও", "volume কমাও", "volume down",
                 "সাউন্ড কমাও", "শব্দ কমাও")) {
             reply.reply(volume(ctx, "down"));
+            return true;
+        }
+        // v4.5: ভলুম/শব্দ misrecognitions
+        String vol = IntentGuard.volumeCommand(raw);
+        if (vol != null) {
+            reply.reply(volume(ctx, vol));
             return true;
         }
         return false;
@@ -232,6 +243,19 @@ public class DeviceControl {
             return null;
         } catch (Exception e) {
             return null;
+        }
+    }
+
+    /** v4.5: true when a media session is actually playing. */
+    public static boolean isPlaying(Context ctx) {
+        MediaController controller = activeController(ctx);
+        if (controller == null) return false;
+        try {
+            PlaybackState st = controller.getPlaybackState();
+            return st != null
+                    && st.getState() == PlaybackState.STATE_PLAYING;
+        } catch (Exception e) {
+            return false;
         }
     }
 

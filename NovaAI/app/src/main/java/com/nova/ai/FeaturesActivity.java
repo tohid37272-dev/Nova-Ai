@@ -77,7 +77,7 @@ public class FeaturesActivity extends Activity {
         super.onRequestPermissionsResult(requestCode, permissions,
                 grantResults);
         // v4.3: refresh permission status after Allow/deny.
-        if ("handsfree".equals(screen)) build();
+        if ("handsfree".equals(screen) || "setup".equals(screen)) build();
     }
 
     @Override
@@ -86,7 +86,8 @@ public class FeaturesActivity extends Activity {
         // Back from phone Accessibility settings: refresh on/off status.
         if ("appcontrol".equals(screen) || "messages".equals(screen)
                 || "twostranger".equals(screen)
-                || "handsfree".equals(screen)) build();
+                || "handsfree".equals(screen)
+                || "setup".equals(screen)) build();
     }
 
     @Override
@@ -140,6 +141,7 @@ public class FeaturesActivity extends Activity {
             case "messages": return "💬 মেসেজ সহকারী";
             case "twostranger": return "👋 Two Stranger চ্যাট";
             case "handsfree": return "🎙 Hands-free control";
+            case "setup": return "✅ Setup চেক";
             default: return "☰ Menu — সব Feature";
         }
     }
@@ -157,6 +159,7 @@ public class FeaturesActivity extends Activity {
             case "messages": return "মেসেজ পড়বে, তুমি বললেই উত্তর লিখবে";
             case "twostranger": return "NOVA সাহায্য করবে, পাঠানো তোমার অনুমতিতে";
             case "handsfree": return "মোবাইল না ধরে মুখে বলে গান, টর্চ, volume, lock";
+            case "setup": return "কোন permission বাকি আছে, এক স্ক্রিনে";
             default: return "Tap করলেই খুলবে — voice বলতে হবে না";
         }
     }
@@ -211,6 +214,7 @@ public class FeaturesActivity extends Activity {
             case "messages": buildMessages(box); break;
             case "twostranger": buildTwoStranger(box); break;
             case "handsfree": buildHandsFree(box); break;
+            case "setup": buildSetup(box); break;
             default: buildMenu(box); break;
         }
     }
@@ -285,7 +289,15 @@ public class FeaturesActivity extends Activity {
             {"📄", "ফাইল পড়ো", "file"},
         };
         addGrid(box, moved, false);
-        TextView h42 = label("নতুন power (v4.2)", 16, 0xFFFF5A6A, true);
+        TextView h45 = label("নতুন power (v4.5)", 16, 0xFFFF5A6A, true);
+        h45.setPadding(0, dp(18), 0, 0);
+        box.addView(h45);
+        String[][] fresh45 = {
+            {"✅", "Setup চেক", "setup"},
+            {"🎙", "Voice আলাদা, messenger আলাদা", "handsfree"},
+        };
+        addGrid(box, fresh45, true);
+        TextView h42 = label("আগের power (v4.2)", 16, 0xFFFF5A6A, true);
         h42.setPadding(0, dp(18), 0, 0);
         box.addView(h42);
         String[][] fresh42 = {
@@ -777,6 +789,87 @@ public class FeaturesActivity extends Activity {
         cLp.setMargins(0, dp(8), 0, dp(14));
         cmds.setLayoutParams(cLp);
         box.addView(cmds);
+    }
+
+
+    // ---------- v4.5 Setup check ----------
+    private void buildSetup(LinearLayout box) {
+        java.util.List<SetupCheck.Item> items = SetupCheck.items(this);
+        int missing = 0;
+        for (SetupCheck.Item it : items) if (!it.ok) missing++;
+        TextView head = label(missing == 0
+                ? "✅ সব ঠিক আছে — মুখে বললেই কাজ হবে।"
+                : "⚠ " + missing + "টা জিনিস বাকি আছে। প্রতিটার পাশের "
+                        + "বাটনে চাপ দিলেই ঠিক জায়গায় নিয়ে যাবে।",
+                16, missing == 0 ? 0xFF4ADE80 : 0xFFFF5A6A, true);
+        head.setBackgroundResource(R.drawable.glass_card);
+        head.setPadding(dp(16), dp(16), dp(16), dp(16));
+        box.addView(head);
+
+        final TextView result = label("", 14, Color.WHITE, false);
+        result.setPadding(0, dp(10), 0, dp(10));
+        box.addView(result);
+
+        for (SetupCheck.Item it : items) {
+            final SetupCheck.Item item = it;
+            TextView row = label((item.ok ? "✅ " : "⛔ ") + item.label
+                    + (item.ok ? " — ঠিক আছে"
+                            : "\n" + item.fixHint),
+                    15, Color.WHITE, false);
+            row.setBackgroundResource(R.drawable.glass_card);
+            row.setPadding(dp(16), dp(12), dp(16), dp(12));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(0, dp(8), 0, 0);
+            row.setLayoutParams(lp);
+            box.addView(row);
+            if (!item.ok) {
+                Button fix = glassBtn("🔧 ঠিক করো — " + item.label);
+                fix.setOnClickListener(v -> {
+                    String[] perms = SetupCheck.runtimePerms(item.key);
+                    if (perms != null) {
+                        requestPermissions(perms, 450);
+                        result.setText("Allow চাপ দাও।");
+                    } else if (item.key.equals("bg")) {
+                        openScreen("handsfree");
+                    } else if (!SetupCheck.openFix(this, item.key)) {
+                        result.setText("Settings খুলতে পারলাম না — "
+                                + "ফোনের Settings থেকে নিজে যাও।");
+                    } else {
+                        result.setText("Settings খুললাম — Allow/On করে "
+                                + "ফিরে এসো, status নিজে বদলে যাবে।");
+                    }
+                });
+                box.addView(fix);
+            }
+        }
+
+        TextView note = label("🎙 Voice আলাদা, messenger আলাদা (v4.5)\n"
+                + "• Mic / Hey Nova / Voice Call-এ মুখে যা বলবে, তা "
+                + "chat-এ message হবে না — শুধু voice screen-এ দেখাবে "
+                + "আর মুখে উত্তর শুনবে।\n"
+                + "• Messenger শুধু লেখা message-এর জন্য। Chat-এর "
+                + "mic শুধু লেখা বসায়, পাঠাতে Send চাপতে হয়।\n"
+                + "• মুখে বলো: setup ঠিক আছে কিনা বলো — NOVA মুখে "
+                + "বলে দেবে কী বাকি।\n"
+                + "• Quick Settings tile: ওপর থেকে টেনে নামিয়ে "
+                + "tile যোগ করলে এক চাপে voice চালু হবে।\n"
+                + "• ফোন restart-এর পর Hey Nova-র জন্য একবার "
+                + "notification-এ চাপ দিতে হতে পারে (Android-এর "
+                + "নিয়ম, কোনো app-ই নিজে mic চালু করতে পারে না)।\n"
+                + "• Restricted settings এলে: Settings → Apps → "
+                + "NOVA AI → ⋮ → Allow restricted settings, তারপর "
+                + "Accessibility চালু করো।",
+                14, Color.WHITE, false);
+        note.setBackgroundResource(R.drawable.glass_card);
+        note.setPadding(dp(16), dp(16), dp(16), dp(16));
+        LinearLayout.LayoutParams nLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        nLp.setMargins(0, dp(14), 0, dp(14));
+        note.setLayoutParams(nLp);
+        box.addView(note);
     }
 
     // ---------- v3.7 App Control (Accessibility) ----------

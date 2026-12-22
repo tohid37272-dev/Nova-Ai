@@ -67,9 +67,11 @@ public class AppControl {
     }
 
     private static void needService(Context ctx, Reply reply) {
-        reply.reply("অ্যাপের ভিতরে কাজ করতে হলে আগে অ্যাপ কন্ট্রোল চালু করতে হবে। "
-                + "ফোনের Settings → Accessibility → Installed apps → NOVA AI → "
-                + "On করো। Menu → অ্যাপ কন্ট্রোল থেকেও সরাসরি ওই পেজে যেতে পারো।");
+        reply.reply("অ্যাপের ভিতরে কাজ করতে হলে আগে অ্যাপ কন্ট্রোল "
+                + "(Accessibility) চালু করতে হবে — এখন বন্ধ আছে। "
+                + "ধাপ: Menu → 🖐 অ্যাপ কন্ট্রোল → চালু করো → "
+                + "Installed apps → NOVA AI → On → Allow। "
+                + "Accessibility settings খুলে দিলাম।");
         NovaAccessibilityService.openSettings(ctx);
     }
 
@@ -202,6 +204,10 @@ public class AppControl {
         // --- v4.0: Message Assistant commands ---
         if (MessageAssistant.handleCommand(ctx, raw, reply)) return true;
 
+        // v4.5: talking ABOUT being a YouTuber is chat, not a command
+        // ("আমি ইউটিউবার হতে চাই" must never open YouTube).
+        if (IntentGuard.isYouTuberStatement(raw)) return false;
+
         // --- v4.4: music/YouTube play + power commands are owned
         // by MusicControl/PowerCommands (Main + Voice Call route
         // there next). Defer so open-any-app cannot swallow the
@@ -221,9 +227,9 @@ public class AppControl {
                 || (cmd.startsWith("লিখো") || cmd.startsWith("লেখো")
                         || cmd.startsWith("type "))
                 || any(cmd, "অ্যাপ কন্ট্রোল চালু", "accessibility চালু");
-        boolean youtubeSearch = any(cmd, "youtube", "ইউটিউব")
+        boolean youtubeSearch = IntentGuard.mentionsYouTube(raw)
                 && any(cmd, "search", "সার্চ", "খোঁজো", "খুঁজো", "খুজো");
-        boolean whatsappMsg = any(cmd, "whatsapp", "হোয়াটসঅ্যাপ")
+        boolean whatsappMsg = IntentGuard.mentionsWhatsApp(raw)
                 && any(cmd, "লিখো", "লেখো", "মেসেজ", "message", "পাঠাও");
         boolean settingsNav = any(cmd, "সেটিংসে", "settings-এ", "settings এ")
                 && any(cmd, "খোলো", "খুলো", "যাও", "open");
@@ -234,7 +240,7 @@ public class AppControl {
                 "summarize screen", "what is in this app");
         boolean planner = any(cmd, "কাজ করো", "কাজটা করো", "নিজে করো",
                 "task করো", "do this task");
-        boolean fbSearch = any(cmd, "facebook", "ফেসবুক", "ফেইসবুক")
+        boolean fbSearch = IntentGuard.mentionsFacebook(raw)
                 && any(cmd, "search", "সার্চ", "খোঁজো", "খুঁজো");
         boolean chromeSearch = any(cmd, "chrome", "ক্রোম", "google-এ",
                 "google এ", "গুগলে", "গুগল-এ")
@@ -322,7 +328,8 @@ public class AppControl {
         if (openAnyApp && !youtubeSearch && !whatsappMsg && !fbSearch) {
             String name = extractAppName(raw, cmd);
             if (!name.isEmpty()
-                    && !any(name, "মেনু", "menu", "সেটিং", "setting", "টর্চ")) {
+                    && !any(name, "মেনু", "menu", "সেটিং", "setting", "টর্চ",
+                            "টাচ", "টস", "টচ")) {
                 if (openAppFuzzy(ctx, name, reply)) return true;
                 reply.reply("\"" + name + "\" নামে কোনো অ্যাপ ফোনে পেলাম না। "
                         + "অ্যাপের আসল নামটা বলো।");
@@ -381,7 +388,15 @@ public class AppControl {
         if (youtubeSearch) {
             String query = extractQuery(raw, cmd);
             if (query.isEmpty()) {
-                reply.reply("YouTube-এ কী search করব? বলো: YouTube খুলে ... search করো");
+                // v4.5: ask + capture next utterance (or last song),
+                // never a format instruction dead end.
+                if (!MusicControl.lastSong(ctx).isEmpty()
+                        && IntentGuard.isSongSearchRequest(raw)) {
+                    MusicControl.playOnYouTube(ctx,
+                            MusicControl.lastSong(ctx), reply);
+                } else {
+                    MusicControl.askTitle(false, reply);
+                }
                 return true;
             }
             reply.reply("YouTube খুলে \"" + query + "\" search করছি...");
