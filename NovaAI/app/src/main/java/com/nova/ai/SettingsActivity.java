@@ -128,6 +128,7 @@ public class SettingsActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_settings);
+        Ui.polishTree(findViewById(android.R.id.content));
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
 
         tts = new TextToSpeech(this, s -> {
@@ -151,7 +152,7 @@ public class SettingsActivity extends Activity {
         elevenBox.setText(prefs.getString(KEY_ELEVEN, ""));
         voiceBox.setText(prefs.getString(KEY_VOICE, ""));
         modelBox.setText(resolveModel(this));
-        modelBox.setOnClickListener(v -> new AlertDialog.Builder(this)
+        modelBox.setOnClickListener(v -> new AlertDialog.Builder(this, R.style.NovaDialog)
                 .setTitle("🤖 Chat Model বাছো")
                 .setItems(MODELS, (d, which) -> { modelBox.setText(MODELS[which]); saveAll(); })
                 .show());
@@ -239,7 +240,7 @@ public class SettingsActivity extends Activity {
                         Toast.makeText(this, "Bubble চালু করা গেল না", Toast.LENGTH_LONG).show();
                     }
                 } else {
-                    new AlertDialog.Builder(this)
+                    new AlertDialog.Builder(this, R.style.NovaDialog)
                             .setTitle("🔴 Floating bubble")
                             .setMessage("Bubble অন্য অ্যাপের উপরে দেখাতে Android-এর "
                                     + "'Display over other apps' permission লাগবে। "
@@ -377,7 +378,7 @@ public class SettingsActivity extends Activity {
             catch (Exception e) { showTest("Import খুলতে পারলাম না।", false); }
         });
         ((Button) findViewById(R.id.clearHistoryBtn)).setOnClickListener(v ->
-                new AlertDialog.Builder(this)
+                new AlertDialog.Builder(this, R.style.NovaDialog)
                         .setTitle("Chat history মুছবে?")
                         .setMessage("সব পুরনো কথাবার্তা মুছে যাবে। Memory, Notes, Tasks থাকবে।")
                         .setPositiveButton("মুছো", (d, w) -> {
@@ -386,7 +387,7 @@ public class SettingsActivity extends Activity {
                         })
                         .setNegativeButton("না", null).show());
         ((Button) findViewById(R.id.clearDataBtn)).setOnClickListener(v ->
-                new AlertDialog.Builder(this)
+                new AlertDialog.Builder(this, R.style.NovaDialog)
                         .setTitle("⚠ সব data মুছবে?")
                         .setMessage("Memory, Notes, Tasks, Reminders আর Chat history — সব মুছে যাবে। "
                                 + "API key আর Settings থাকবে। আগে Export করে backup রাখতে পারো।")
@@ -407,6 +408,7 @@ public class SettingsActivity extends Activity {
                         .setNegativeButton("না", null).show());
 
         ((Button) findViewById(R.id.saveBtn)).setOnClickListener(v -> { saveAll(); Toast.makeText(this, "সেভ হয়েছে ✓", Toast.LENGTH_SHORT).show(); finish(); });
+        Ui.polishTree(findViewById(android.R.id.content));
     }
 
 
@@ -448,7 +450,7 @@ public class SettingsActivity extends Activity {
     }
 
     private void confirmBackgroundListening() {
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, R.style.NovaDialog)
                 .setTitle("🎙 Background listening চালু করবে?")
                 .setMessage("চালু থাকলে অ্যাপের বাইরে থাকলেও 'Hey Nova' বললেই NOVA জেগে "
                         + "Listening খুলবে।\n\n"
@@ -586,7 +588,25 @@ public class SettingsActivity extends Activity {
                 java.util.Collections.sort(rows, (a, b) -> a[2].compareTo(b[2]));
                 for (String[] r : rows) { voiceNames.add(r[0]); voiceIds.add(r[1]); }
                 runOnUiThread(() -> {
-                    voiceList.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, voiceNames));
+                    voiceList.setAdapter(new ArrayAdapter<String>(this,
+                            android.R.layout.simple_list_item_1, voiceNames) {
+                        @Override public android.view.View getView(int pos,
+                                android.view.View convert,
+                                android.view.ViewGroup parent) {
+                            android.view.View v = super.getView(pos, convert, parent);
+                            if (v instanceof TextView) {
+                                TextView tv = (TextView) v;
+                                tv.setTextColor(Color.WHITE);
+                                tv.setTextSize(15);
+                                Ui.styleLabel(tv, 15, false);
+                                tv.setMinHeight(Ui.dp(SettingsActivity.this, 52));
+                                tv.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                                tv.setPadding(Ui.dp(SettingsActivity.this, 16), 0,
+                                        Ui.dp(SettingsActivity.this, 16), 0);
+                            }
+                            return v;
+                        }
+                    });
                     voiceListLabel.setText("👩 মেয়ে গলা সবার উপরে। যেকোনো গলায় চাপ দিলে সেটা বসে যাবে (" + voiceNames.size() + "টা গলা):");
                 });
             } catch (Exception e) {

@@ -81,29 +81,23 @@ public class BigTaskActivity extends Activity {
         tv.setText(text);
         tv.setTextSize(sp);
         tv.setTextColor(color);
-        if (bold) {
-            tv.setTypeface(tv.getTypeface(), android.graphics.Typeface.BOLD);
-        }
+        Ui.styleLabel(tv, sp, bold);
         return tv;
     }
 
     private Button glassBtn(String text) {
-        Button b = new Button(this);
-        b.setText(text);
-        b.setAllCaps(false);
-        b.setTextColor(Color.WHITE);
-        b.setTextSize(15);
-        b.setBackgroundResource(R.drawable.glass_card);
-        return b;
+        return Ui.button(this, text, false);
     }
 
     private EditText field(String hint) {
         EditText e = new EditText(this);
         e.setHint(hint);
-        e.setTextColor(Color.WHITE);
-        e.setHintTextColor(0xFF9A7B82);
-        e.setBackgroundResource(R.drawable.field_bg);
-        e.setPadding(dp(16), dp(14), dp(16), dp(14));
+        Ui.styleField(e);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, dp(6), 0, dp(6));
+        e.setLayoutParams(lp);
         return e;
     }
 
@@ -133,9 +127,9 @@ public class BigTaskActivity extends Activity {
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         tlp.setMargins(dp(14), 0, 0, 0);
         titles.setLayoutParams(tlp);
-        titles.addView(label("🎯 বড় কাজ", 24, Color.WHITE, true));
+        titles.addView(label("🎯 বড় কাজ", 26, Color.WHITE, true));
         titles.addView(label("একটা বড় লক্ষ্য দাও — ধাপে ধাপে নিজে করবে",
-                13, 0xFFC9A3AB, false));
+                13, 0xFFD9B8BF, false));
         head.addView(titles);
         root.addView(head);
 
@@ -157,7 +151,7 @@ public class BigTaskActivity extends Activity {
         }
         box.addView(goalInput, fullLp(0));
 
-        Button start = glassBtn("🎯 বড় কাজ শুরু করো");
+        Button start = Ui.button(this, "🎯 বড় কাজ শুরু করো", true);
         start.setOnClickListener(v -> {
             String g = goalInput.getText().toString().trim();
             if (g.isEmpty()) {
@@ -251,19 +245,25 @@ public class BigTaskActivity extends Activity {
         TextView planHead = label("📋 পরিকল্পনা", 16, 0xFFFF5A6A, true);
         planHead.setPadding(0, dp(18), 0, dp(6));
         box.addView(planHead);
-        planView = label("এখনো পরিকল্পনা নেই", 14, 0xFFE8D5D9, false);
+        planView = Ui.cardText(this, "এখনো পরিকল্পনা নেই");
+        planView.setTextSize(14);
+        planView.setTextColor(0xFFF0DCE1);
         box.addView(planView);
 
         TextView logHead = label("🧾 Live progress", 16, 0xFFFF5A6A, true);
         logHead.setPadding(0, dp(18), 0, dp(6));
         box.addView(logHead);
-        logView = label("", 14, 0xFFE8D5D9, false);
+        logView = Ui.cardText(this, "—");
+        logView.setTextSize(14);
+        logView.setTextColor(0xFFF0DCE1);
         box.addView(logView);
 
         TextView histHead = label("🕘 আগের বড় কাজ", 16, 0xFFFF5A6A, true);
         histHead.setPadding(0, dp(18), 0, dp(6));
         box.addView(histHead);
-        historyView = label("", 14, 0xFFC9A3AB, false);
+        historyView = Ui.cardText(this, "");
+        historyView.setTextSize(14);
+        historyView.setTextColor(0xFFD9B8BF);
         box.addView(historyView);
 
         TextView note = label("নিরাপত্তা: পাঠানো/পোস্ট/Install/delete/টাকার "
@@ -271,11 +271,13 @@ public class BigTaskActivity extends Activity {
                 + "password-এর ঘরে কাজ করবে না। সীমা: ৩০ ধাপ, ১০ মিনিট। "
                 + "মুখে বললেও হবে: \"বড় কাজ: ...\", অবস্থা জানতে: "
                 + "\"কী করছো\", থামাতে: \"থামো\"।",
-                13, 0xFF9A7B82, false);
+                13, 0xFFB08D96, false);
         note.setPadding(0, dp(16), 0, 0);
         box.addView(note);
 
         refresh();
+        Ui.polishTree(root);
+        Ui.animateIn(root);
     }
 
     private void refresh() {

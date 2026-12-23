@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v4.9: every dialog matches the red/black premium design -->
+<resources>
+    <style name="NovaDialog" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_bg</item>
+        <item name="android:textColorPrimary">#FFFFFF</item>
+        <item name="android:textColorSecondary">#D9B8BF</item>
+        <item name="android:colorAccent">#FF2B40</item>
+        <item name="android:buttonBarButtonStyle">@style/NovaDialogButton</item>
+        <item name="android:alertDialogStyle">@style/NovaAlertDialog</item>
+    </style>
+    <style name="NovaAlertDialog" parent="@android:style/Widget.Material.AlertDialog">
+        <item name="android:windowBackground">@drawable/dialog_bg</item>
+    </style>
+    <style name="NovaDialogButton" parent="@android:style/Widget.Material.Button.Borderless.Colored">
+        <item name="android:textColor">#FF5A6A</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:minHeight">52dp</item>
+    </style>
+</resources>

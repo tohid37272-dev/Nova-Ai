@@ -76,18 +76,12 @@ public class HubActivity extends Activity {
         tv.setText(text);
         tv.setTextSize(sp);
         tv.setTextColor(color);
-        if (bold) tv.setTypeface(tv.getTypeface(), android.graphics.Typeface.BOLD);
+        Ui.styleLabel(tv, sp, bold);
         return tv;
     }
 
     private Button glassBtn(String text) {
-        Button b = new Button(this);
-        b.setText(text);
-        b.setAllCaps(false);
-        b.setTextColor(Color.WHITE);
-        b.setTextSize(15);
-        b.setBackgroundResource(R.drawable.glass_card);
-        return b;
+        return Ui.button(this, text, false);
     }
 
     private String title() {
@@ -133,17 +127,19 @@ public class HubActivity extends Activity {
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         tlp.setMargins(dp(14), 0, 0, 0);
         titles.setLayoutParams(tlp);
-        titles.addView(label(title(), 24, Color.WHITE, true));
-        titles.addView(label(subtitle(), 13, 0xFFC9A3AB, false));
+        titles.addView(label(title(), 26, Color.WHITE, true));
+        titles.addView(label(subtitle(), 14, 0xFFD9B8BF, false));
         head.addView(titles);
         root.addView(head);
 
         if (screen.equals("tools")) {
             buildTools();
+            Ui.polishTree(root); Ui.animateIn(root);
             return;
         }
         if (screen.equals("routines")) {
             buildRoutines();
+            Ui.polishTree(root); Ui.animateIn(root);
             return;
         }
 
@@ -162,10 +158,7 @@ public class HubActivity extends Activity {
                     : screen.equals("tasks") ? "নতুন কাজ লেখো..."
                     : screen.equals("notes") ? "নতুন নোট লেখো..."
                     : "NOVA-কে মনে রাখতে বলো...");
-            input.setTextColor(Color.WHITE);
-            input.setHintTextColor(0xFF9A7B82);
-            input.setBackgroundResource(R.drawable.field_bg);
-            input.setPadding(dp(16), dp(14), dp(16), dp(14));
+            Ui.styleField(input);
             input.setLayoutParams(new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
             row.addView(input);
@@ -185,7 +178,7 @@ public class HubActivity extends Activity {
                     LinearLayout.LayoutParams.MATCH_PARENT, dp(52));
             clp.setMargins(0, dp(18), 0, dp(6));
             clear.setLayoutParams(clp);
-            clear.setOnClickListener(v -> new AlertDialog.Builder(this)
+            clear.setOnClickListener(v -> new AlertDialog.Builder(this, R.style.NovaDialog)
                     .setTitle("Chat history মুছবে?")
                     .setMessage("সব পুরনো কথাবার্তা মুছে যাবে।")
                     .setPositiveButton("মুছো", (d, w) -> { Store.clearChat(this); refresh(); })
@@ -202,6 +195,8 @@ public class HubActivity extends Activity {
         root.addView(scroll);
 
         refresh();
+        Ui.polishTree(root);
+        Ui.animateIn(root);
     }
 
     private String storeKey() {
@@ -262,12 +257,11 @@ public class HubActivity extends Activity {
         listBox.removeAllViews();
         JSONArray arr = Store.list(this, storeKey());
         if (arr.length() == 0) {
-            TextView empty = label(screen.equals("history")
-                    ? "এখনো কোনো কথাবার্তা সেভ হয়নি।"
-                    : "এখনো কিছু নেই — উপরে লিখে যোগ করো, অথবা চ্যাটে বলো।",
-                    15, 0xFFC9A3AB, false);
-            empty.setPadding(dp(6), dp(24), dp(6), 0);
-            listBox.addView(empty);
+            listBox.addView(Ui.empty(this,
+                    screen.equals("history") ? "🕘" : "✨",
+                    screen.equals("history")
+                            ? "এখনো কোনো কথাবার্তা সেভ হয়নি।"
+                            : "এখনো কিছু নেই।\nউপরে লিখে যোগ করো, অথবা চ্যাটে বলো।"));
             return;
         }
         // Newest first (history: oldest first, like a conversation)
@@ -277,14 +271,15 @@ public class HubActivity extends Activity {
             JSONObject o = arr.optJSONObject(i);
             if (o != null) listBox.addView(rowView(i, o));
         }
+        Ui.polishTree(listBox);
     }
 
     private View rowView(final int index, JSONObject o) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setBackgroundResource(R.drawable.glass_card);
-        row.setPadding(dp(16), dp(14), dp(12), dp(14));
+        Ui.cardSurface(row);
+        row.setPadding(dp(18), dp(16), dp(12), dp(16));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.setMargins(0, dp(6), 0, dp(6));
@@ -331,16 +326,19 @@ public class HubActivity extends Activity {
         TextView tv = label(main, 16, Color.WHITE, false);
         if (screen.equals("tasks") && o.optBoolean("done")) {
             tv.setPaintFlags(tv.getPaintFlags() | android.graphics.Paint.STRIKE_THRU_TEXT_FLAG);
-            tv.setTextColor(0xFF9A7B82);
+            tv.setTextColor(0xFFB08D96);
         }
         texts.addView(tv);
-        if (!sub.isEmpty()) texts.addView(label(sub, 12, 0xFFC9A3AB, false));
+        if (!sub.isEmpty()) texts.addView(label(sub, 13, 0xFFD9B8BF, false));
         row.addView(texts);
 
         if (!screen.equals("history")) {
             TextView del = label("✕", 18, 0xFFFF5A6A, true);
-            del.setPadding(dp(12), dp(6), dp(8), dp(6));
-            del.setOnClickListener(v -> new AlertDialog.Builder(this)
+            del.setGravity(Gravity.CENTER);
+            del.setMinWidth(dp(48));
+            del.setMinHeight(dp(48));
+            del.setContentDescription("মুছো");
+            del.setOnClickListener(v -> new AlertDialog.Builder(this, R.style.NovaDialog)
                     .setTitle("মুছে দেবে?").setMessage(o.optString("text"))
                     .setNegativeButton("না", null)
                     .setPositiveButton("হ্যাঁ, মুছো", (d, w) -> {
@@ -360,9 +358,10 @@ public class HubActivity extends Activity {
 
     private void editDialog(final long id, String current) {
         EditText box = new EditText(this);
+        Ui.styleField(box);
         box.setText(current);
         box.setSelection(current.length());
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, R.style.NovaDialog)
                 .setTitle("বদলাও")
                 .setView(box)
                 .setPositiveButton("সেভ", (d, w) -> {
@@ -393,7 +392,7 @@ public class HubActivity extends Activity {
         add.setOnClickListener(v -> addRoutineDialog());
         root.addView(add);
         TextView hint = label("উদাহরণ: প্রতিদিন সকাল ৭টায় briefing, রাত ১০টায় 'ঘুমানোর সময়' বলবে, "
-                + "সকাল ৯টায় YouTube খুলবে (notification-এ চাপ দিলে)।", 13, 0xFFC9A3AB, false);
+                + "সকাল ৯টায় YouTube খুলবে (notification-এ চাপ দিলে)।", 13, 0xFFD9B8BF, false);
         hint.setPadding(0, dp(4), 0, dp(8));
         root.addView(hint);
         ScrollView scroll = new ScrollView(this);
@@ -410,7 +409,7 @@ public class HubActivity extends Activity {
         String[] actions = {"☀️ Daily briefing", "🔊 কথা বলবে (নিজের লেখা)",
                 "📱 অ্যাপ খুলবে", "⏰ Reminder"};
         String[] keys = {"briefing", "speak", "open", "reminder"};
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, R.style.NovaDialog)
                 .setTitle("Routine-এ কী হবে?")
                 .setItems(actions, (d, which) -> {
                     String action = keys[which];
@@ -422,8 +421,8 @@ public class HubActivity extends Activity {
                                 : action.equals("speak") ? "NOVA কী বলবে?"
                                 : "কী মনে করিয়ে দেবে?");
                         box.setTextColor(Color.WHITE);
-                        box.setHintTextColor(0xFF9A7B82);
-                        new AlertDialog.Builder(this)
+                        box.setHintTextColor(0xFFB08D96);
+                        new AlertDialog.Builder(this, R.style.NovaDialog)
                                 .setTitle(actions[which])
                                 .setView(box)
                                 .setPositiveButton("সময় বাছো", (d2, w2) -> {
@@ -458,7 +457,7 @@ public class HubActivity extends Activity {
         JSONArray arr = Store.list(this, Store.ROUTINES);
         if (arr.length() == 0) {
             TextView empty = label("এখনো কোনো routine নেই। উপরের বাটনে যোগ করো, "
-                    + "অথবা চ্যাটে বলো: প্রতিদিন সকাল ৭টায় ব্রিফিং দাও", 14, 0xFFC9A3AB, false);
+                    + "অথবা চ্যাটে বলো: প্রতিদিন সকাল ৭টায় ব্রিফিং দাও", 14, 0xFFD9B8BF, false);
             empty.setPadding(dp(6), dp(18), dp(6), dp(6));
             listBox.addView(empty);
             return;
@@ -505,7 +504,7 @@ public class HubActivity extends Activity {
             row.addView(tv);
             Button del = glassBtn("🗑");
             del.setLayoutParams(new LinearLayout.LayoutParams(dp(52), dp(48)));
-            del.setOnClickListener(v -> new AlertDialog.Builder(this)
+            del.setOnClickListener(v -> new AlertDialog.Builder(this, R.style.NovaDialog)
                     .setTitle("Routine মুছবে?").setMessage(o.optString("text"))
                     .setNegativeButton("না", null)
                     .setPositiveButton("হ্যাঁ, মুছো", (d, w) -> {
@@ -533,10 +532,7 @@ public class HubActivity extends Activity {
         col.addView(calcTitle);
         final EditText expr = new EditText(this);
         expr.setHint("যেমন: 250 + 175 × 2");
-        expr.setTextColor(Color.WHITE);
-        expr.setHintTextColor(0xFF9A7B82);
-        expr.setBackgroundResource(R.drawable.field_bg);
-        expr.setPadding(dp(16), dp(16), dp(16), dp(16));
+        Ui.styleField(expr);
         expr.setTextSize(20);
         col.addView(expr);
         final TextView calcOut = label("", 22, Color.WHITE, true);
@@ -549,7 +545,8 @@ public class HubActivity extends Activity {
             kr.setOrientation(LinearLayout.HORIZONTAL);
             for (int c = 0; c < 4; c++) {
                 final String k = keys[r * 4 + c];
-                Button b = glassBtn(k);
+                Button b = k.equals("=")
+                        ? Ui.button(this, k, true) : glassBtn(k);
                 b.setTextSize(20);
                 LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, dp(58), 1f);
                 blp.setMargins(dp(4), dp(4), dp(4), dp(4));
@@ -585,10 +582,7 @@ public class HubActivity extends Activity {
         final EditText mins = new EditText(this);
         mins.setHint("কত মিনিট?");
         mins.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
-        mins.setTextColor(Color.WHITE);
-        mins.setHintTextColor(0xFF9A7B82);
-        mins.setBackgroundResource(R.drawable.field_bg);
-        mins.setPadding(dp(16), dp(14), dp(16), dp(14));
+        Ui.styleField(mins);
         mins.setLayoutParams(new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         tRow.addView(mins);

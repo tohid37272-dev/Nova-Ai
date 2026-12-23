@@ -101,7 +101,7 @@
             android:layout_marginBottom="10dp"
             android:gravity="center"
             android:text="How can I help you today?"
-            android:textColor="#E8C9CF"
+            android:textColor="#F0DCE1"
             android:textSize="16sp" />
 
         <!-- v2: daily briefing card -->
@@ -111,7 +111,8 @@
             android:layout_height="wrap_content"
             android:layout_marginBottom="10dp"
             android:background="@drawable/glass_card"
-            android:padding="14dp"
+            android:padding="18dp"
+            android:lineSpacingMultiplier="1.25"
             android:text="☀️ আজকের ব্রিফিং লোড হচ্ছে..."
             android:textColor="#FFFFFF"
             android:textSize="14sp" />
@@ -128,6 +129,7 @@
                 android:layout_marginRight="7dp"
                 android:layout_weight="1"
                 android:background="@drawable/glass_card"
+                android:elevation="4dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:padding="16dp">
@@ -138,7 +140,7 @@
                     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:text="AI CHAT" android:textColor="#FFFFFF" android:textSize="16sp" android:textStyle="bold" />
                     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:text="Chat with NOVA" android:textColor="#C9A3AB" android:textSize="12sp" />
+                        android:text="Chat with NOVA" android:textColor="#D9B8BF" android:textSize="13sp" android:textStyle="bold" />
                 </LinearLayout>
             </LinearLayout>
 
@@ -149,6 +151,7 @@
                 android:layout_marginLeft="7dp"
                 android:layout_weight="1"
                 android:background="@drawable/glass_card"
+                android:elevation="4dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:padding="16dp">
@@ -157,9 +160,9 @@
                 <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:layout_marginLeft="12dp" android:orientation="vertical">
                     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:text="VOICE ASSISTANT" android:textColor="#FFFFFF" android:textSize="16sp" android:textStyle="bold" />
+                        android:text="VOICE" android:textColor="#FFFFFF" android:textSize="16sp" android:textStyle="bold" />
                     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:text="Talk to NOVA" android:textColor="#C9A3AB" android:textSize="12sp" />
+                        android:text="Talk to NOVA" android:textColor="#D9B8BF" android:textSize="13sp" android:textStyle="bold" />
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>
@@ -177,6 +180,7 @@
                 android:layout_marginRight="7dp"
                 android:layout_weight="1"
                 android:background="@drawable/glass_card"
+                android:elevation="4dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:padding="16dp">
@@ -187,7 +191,7 @@
                     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
                         android:text="OPEN APPS" android:textColor="#FFFFFF" android:textSize="16sp" android:textStyle="bold" />
                     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:text="Launch Apps" android:textColor="#C9A3AB" android:textSize="12sp" />
+                        android:text="Launch Apps" android:textColor="#D9B8BF" android:textSize="13sp" android:textStyle="bold" />
                 </LinearLayout>
             </LinearLayout>
 
@@ -198,6 +202,7 @@
                 android:layout_marginLeft="7dp"
                 android:layout_weight="1"
                 android:background="@drawable/glass_card"
+                android:elevation="4dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:padding="16dp">
@@ -206,9 +211,9 @@
                 <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:layout_marginLeft="12dp" android:orientation="vertical">
                     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:text="SMART COMMANDS" android:textColor="#FFFFFF" android:textSize="16sp" android:textStyle="bold" />
+                        android:text="COMMANDS" android:textColor="#FFFFFF" android:textSize="16sp" android:textStyle="bold" />
                     <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                        android:text="Quick Actions" android:textColor="#C9A3AB" android:textSize="12sp" />
+                        android:text="Quick Actions" android:textColor="#D9B8BF" android:textSize="13sp" android:textStyle="bold" />
                 </LinearLayout>
             </LinearLayout>
         </LinearLayout>
@@ -323,10 +328,10 @@
                 android:layout_marginLeft="8dp"
                 android:layout_weight="1"
                 android:background="@null"
-                android:hint="Type a message..."
+                android:hint="মেসেজ লেখো..."
                 android:inputType="text"
                 android:textColor="#FFFFFF"
-                android:textColorHint="#9A7B82"
+                android:textColorHint="#B08D96"
                 android:textSize="16sp" />
 
             <TextView
@@ -366,7 +371,7 @@
             android:layout_height="wrap_content"
             android:layout_marginBottom="18dp"
             android:text="Smart commands — এক চাপেই কাজ"
-            android:textColor="#C9A3AB"
+            android:textColor="#D9B8BF"
             android:textSize="15sp" />
 
         <ScrollView
@@ -382,51 +387,51 @@
 
                 <Button android:id="@+id/trgYoutube" style="?android:attr/borderlessButtonStyle"
                     android:layout_width="match_parent" android:layout_height="64dp" android:layout_marginBottom="12dp"
-                    android:background="@drawable/glass_card" android:gravity="left|center_vertical" android:paddingLeft="22dp"
+                    android:background="@drawable/glass_card" android:elevation="3dp" android:gravity="left|center_vertical" android:paddingLeft="22dp"
                     android:text="▶   Open YouTube" android:textAllCaps="false" android:textColor="#FFFFFF" android:textSize="17sp" />
                 <Button android:id="@+id/trgFacebook" style="?android:attr/borderlessButtonStyle"
                     android:layout_width="match_parent" android:layout_height="64dp" android:layout_marginBottom="12dp"
-                    android:background="@drawable/glass_card" android:gravity="left|center_vertical" android:paddingLeft="22dp"
+                    android:background="@drawable/glass_card" android:elevation="3dp" android:gravity="left|center_vertical" android:paddingLeft="22dp"
                     android:text="f   Open Facebook" android:textAllCaps="false" android:textColor="#FFFFFF" android:textSize="17sp" />
                 <Button android:id="@+id/trgWhatsapp" style="?android:attr/borderlessButtonStyle"
                     android:layout_width="match_parent" android:layout_height="64dp" android:layout_marginBottom="12dp"
-                    android:background="@drawable/glass_card" android:gravity="left|center_vertical" android:paddingLeft="22dp"
+                    android:background="@drawable/glass_card" android:elevation="3dp" android:gravity="left|center_vertical" android:paddingLeft="22dp"
                     android:text="💬   Open WhatsApp" android:textAllCaps="false" android:textColor="#FFFFFF" android:textSize="17sp" />
                 <Button android:id="@+id/trgCamera" style="?android:attr/borderlessButtonStyle"
                     android:layout_width="match_parent" android:layout_height="64dp" android:layout_marginBottom="12dp"
-                    android:background="@drawable/glass_card" android:gravity="left|center_vertical" android:paddingLeft="22dp"
+                    android:background="@drawable/glass_card" android:elevation="3dp" android:gravity="left|center_vertical" android:paddingLeft="22dp"
                     android:text="📷   Open Camera" android:textAllCaps="false" android:textColor="#FFFFFF" android:textSize="17sp" />
                 <Button android:id="@+id/trgTorch" style="?android:attr/borderlessButtonStyle"
                     android:layout_width="match_parent" android:layout_height="64dp" android:layout_marginBottom="12dp"
-                    android:background="@drawable/glass_card" android:gravity="left|center_vertical" android:paddingLeft="22dp"
+                    android:background="@drawable/glass_card" android:elevation="3dp" android:gravity="left|center_vertical" android:paddingLeft="22dp"
                     android:text="🔦   Torch On / Off" android:textAllCaps="false" android:textColor="#FFFFFF" android:textSize="17sp" />
                 <Button android:id="@+id/trgMaps" style="?android:attr/borderlessButtonStyle"
                     android:layout_width="match_parent" android:layout_height="64dp" android:layout_marginBottom="12dp"
-                    android:background="@drawable/glass_card" android:gravity="left|center_vertical" android:paddingLeft="22dp"
+                    android:background="@drawable/glass_card" android:elevation="3dp" android:gravity="left|center_vertical" android:paddingLeft="22dp"
                     android:text="📍   Open Maps" android:textAllCaps="false" android:textColor="#FFFFFF" android:textSize="17sp" />
                 <Button android:id="@+id/trgGmail" style="?android:attr/borderlessButtonStyle"
                     android:layout_width="match_parent" android:layout_height="64dp" android:layout_marginBottom="12dp"
-                    android:background="@drawable/glass_card" android:gravity="left|center_vertical" android:paddingLeft="22dp"
+                    android:background="@drawable/glass_card" android:elevation="3dp" android:gravity="left|center_vertical" android:paddingLeft="22dp"
                     android:text="✉   Open Gmail" android:textAllCaps="false" android:textColor="#FFFFFF" android:textSize="17sp" />
                 <Button android:id="@+id/trgPlay" style="?android:attr/borderlessButtonStyle"
                     android:layout_width="match_parent" android:layout_height="64dp" android:layout_marginBottom="12dp"
-                    android:background="@drawable/glass_card" android:gravity="left|center_vertical" android:paddingLeft="22dp"
+                    android:background="@drawable/glass_card" android:elevation="3dp" android:gravity="left|center_vertical" android:paddingLeft="22dp"
                     android:text="▶   Play Store" android:textAllCaps="false" android:textColor="#FFFFFF" android:textSize="17sp" />
                 <Button android:id="@+id/trgDial" style="?android:attr/borderlessButtonStyle"
                     android:layout_width="match_parent" android:layout_height="64dp" android:layout_marginBottom="12dp"
-                    android:background="@drawable/glass_card" android:gravity="left|center_vertical" android:paddingLeft="22dp"
+                    android:background="@drawable/glass_card" android:elevation="3dp" android:gravity="left|center_vertical" android:paddingLeft="22dp"
                     android:text="📞   Open Dialer" android:textAllCaps="false" android:textColor="#FFFFFF" android:textSize="17sp" />
                 <Button android:id="@+id/trgAlarm" style="?android:attr/borderlessButtonStyle"
                     android:layout_width="match_parent" android:layout_height="64dp" android:layout_marginBottom="12dp"
-                    android:background="@drawable/glass_card" android:gravity="left|center_vertical" android:paddingLeft="22dp"
+                    android:background="@drawable/glass_card" android:elevation="3dp" android:gravity="left|center_vertical" android:paddingLeft="22dp"
                     android:text="⏰   Set Alarm" android:textAllCaps="false" android:textColor="#FFFFFF" android:textSize="17sp" />
                 <Button android:id="@+id/trgTime" style="?android:attr/borderlessButtonStyle"
                     android:layout_width="match_parent" android:layout_height="64dp" android:layout_marginBottom="12dp"
-                    android:background="@drawable/glass_card" android:gravity="left|center_vertical" android:paddingLeft="22dp"
+                    android:background="@drawable/glass_card" android:elevation="3dp" android:gravity="left|center_vertical" android:paddingLeft="22dp"
                     android:text="🕐   সময় কত?" android:textAllCaps="false" android:textColor="#FFFFFF" android:textSize="17sp" />
                 <Button android:id="@+id/trgBattery" style="?android:attr/borderlessButtonStyle"
                     android:layout_width="match_parent" android:layout_height="64dp" android:layout_marginBottom="12dp"
-                    android:background="@drawable/glass_card" android:gravity="left|center_vertical" android:paddingLeft="22dp"
+                    android:background="@drawable/glass_card" android:elevation="3dp" android:gravity="left|center_vertical" android:paddingLeft="22dp"
                     android:text="🔋   ব্যাটারি কত?" android:textAllCaps="false" android:textColor="#FFFFFF" android:textSize="17sp" />
             </LinearLayout>
         </ScrollView>
@@ -494,7 +499,10 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:letterSpacing="0.18"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:letterSpacing="0.12"
+            android:maxLines="3"
             android:text="LISTENING..."
             android:textColor="#FF2B40"
             android:textSize="26sp"
@@ -507,8 +515,9 @@
             android:layout_marginTop="10dp"
             android:background="@drawable/glass_card"
             android:gravity="center"
+            android:lineSpacingMultiplier="1.25"
             android:maxLines="6"
-            android:padding="16dp"
+            android:padding="18dp"
             android:text="🎙 Voice আলাদা, messenger আলাদা — মুখে যা বলবে তা chat-এ message হবে না।"
             android:textColor="#FFFFFF"
             android:textSize="16sp" />
@@ -518,7 +527,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:text="Speak now..."
-            android:textColor="#E8C9CF"
+            android:textColor="#F0DCE1"
             android:textSize="16sp" />
 
         <LinearLayout
@@ -564,7 +573,7 @@
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:text="⌂" android:textColor="#FF2B40" android:textSize="26sp" />
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:text="Home" android:textColor="#FF5A6A" android:textSize="12sp" />
+                    android:text="Home" android:textColor="#FF5A6A" android:textSize="13sp" android:textStyle="bold" />
             </LinearLayout>
 
             <LinearLayout
@@ -574,7 +583,7 @@
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:text="💬" android:textSize="22sp" />
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:text="Chat" android:textColor="#D8B7BE" android:textSize="12sp" />
+                    android:text="Chat" android:textColor="#D9B8BF" android:textSize="13sp" android:textStyle="bold" />
             </LinearLayout>
 
             <Space android:layout_width="92dp" android:layout_height="match_parent" />
@@ -586,7 +595,7 @@
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
                     android:text="⚡" android:textSize="22sp" />
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:text="Triggers" android:textColor="#D8B7BE" android:textSize="12sp" />
+                    android:text="Triggers" android:textColor="#D9B8BF" android:textSize="13sp" android:textStyle="bold" />
             </LinearLayout>
 
             <LinearLayout
@@ -594,9 +603,9 @@
                 android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
                 android:gravity="center" android:orientation="vertical">
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:text="⚙" android:textColor="#D8B7BE" android:textSize="24sp" />
+                    android:text="⚙" android:textColor="#D9B8BF" android:textSize="24sp" />
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:text="Settings" android:textColor="#D8B7BE" android:textSize="12sp" />
+                    android:text="Settings" android:textColor="#D9B8BF" android:textSize="13sp" android:textStyle="bold" />
             </LinearLayout>
         </LinearLayout>
 

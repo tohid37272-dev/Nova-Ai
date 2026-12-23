@@ -8,8 +8,11 @@ import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.RadialGradient;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.media.MediaCodec;
@@ -76,7 +79,7 @@ public class VideoMaker {
         public boolean ttsOk = false;
     }
 
-    private static final int FPS = 15;
+    private static final int FPS = 24; // smoother Ken Burns; bitrate caps file size
     private static final int SAMPLE_RATE = 44100;
     private static volatile boolean running = false;
     private static volatile boolean cancelFlag = false;
@@ -455,12 +458,86 @@ public class VideoMaker {
     // Scene drawing
     // ---------------------------------------------------------------
 
+    // v4.9 beauty: every fallback stays in the NOVA red/black family
+    // (deep maroon / wine / charcoal-red), varied per scene but never
+    // the old garish blue/teal/green/purple/orange cards.
     private static final int[][] CARD_GRADIENTS = {
-        {0xFF2B0008, 0xFF7A0E1E}, {0xFF050A24, 0xFF123A6D},
-        {0xFF00181C, 0xFF0B4F4A}, {0xFF160A2E, 0xFF4B1D6B},
-        {0xFF1C0A00, 0xFF6B3410}, {0xFF0A0A12, 0xFF33334D},
-        {0xFF20040F, 0xFF8A1030}, {0xFF04140A, 0xFF14532D},
+        {0xFF050103, 0xFF4A0814}, {0xFF0D0208, 0xFF5C0E1E},
+        {0xFF12030A, 0xFF38060F}, {0xFF050103, 0xFF6B1224},
+        {0xFF0A0106, 0xFF47101F}, {0xFF050103, 0xFF2B0710},
+        {0xFF10020B, 0xFF57101F}, {0xFF080104, 0xFF3D0A18},
     };
+
+    /** Deterministic starfield so cards feel cosmic, not flat. */
+    private static void drawStars(Canvas c, int width, int height, int seed) {
+        Paint star = new Paint(Paint.ANTI_ALIAS_FLAG);
+        java.util.Random rnd = new java.util.Random(1234L + seed * 7919L);
+        int count = Math.max(70, width * height / 26000);
+        for (int i = 0; i < count; i++) {
+            float x = rnd.nextFloat() * width;
+            float y = rnd.nextFloat() * height;
+            float r = 0.8f + rnd.nextFloat() * 2.1f;
+            int a = 36 + rnd.nextInt(120);
+            star.setColor(rnd.nextInt(4) == 0
+                    ? (a << 24) | 0xFF8A96 : (a << 24) | 0xFFFFFF);
+            c.drawCircle(x, y, r, star);
+        }
+    }
+
+    /** Vignette: clear centre, deep black-red edges (cinematic). */
+    private static void drawVignette(Canvas c, int width, int height) {
+        Paint v = new Paint();
+        float r = Math.max(width, height) * 0.78f;
+        v.setShader(new RadialGradient(width / 2f, height / 2f, r,
+                new int[]{0x00000000, 0x00000000, 0x8C02000A},
+                new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, width, height, v);
+    }
+
+    /** Red planet + orbit rings — the NOVA motif, drawn not faked. */
+    private static void drawPlanetMotif(Canvas c, float cx, float cy, float r) {
+        Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
+        glow.setShader(new RadialGradient(cx, cy, r * 2.6f,
+                new int[]{0x59FF2B40, 0x00FF2B40},
+                new float[]{0f, 1f}, Shader.TileMode.CLAMP));
+        c.drawCircle(cx, cy, r * 2.6f, glow);
+        Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
+        ring.setStyle(Paint.Style.STROKE);
+        c.save();
+        c.rotate(-14f, cx, cy);
+        for (int i = 0; i < 3; i++) {
+            ring.setColor(i == 1 ? 0x99FF5A6A : 0x4DFF2B40);
+            ring.setStrokeWidth(Math.max(2f, r * 0.022f) + i);
+            float rw = r * (1.55f + i * 0.42f), rh = r * (0.52f + i * 0.15f);
+            c.drawOval(new RectF(cx - rw, cy - rh, cx + rw, cy + rh), ring);
+        }
+        c.restore();
+        Paint planet = new Paint(Paint.ANTI_ALIAS_FLAG);
+        planet.setShader(new RadialGradient(cx - r * 0.35f, cy - r * 0.4f, r * 1.7f,
+                new int[]{0xFFFF7A88, 0xFFC40E26, 0xFF3D020C},
+                new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+        c.drawCircle(cx, cy, r, planet);
+        Paint rim = new Paint(Paint.ANTI_ALIAS_FLAG);
+        rim.setStyle(Paint.Style.STROKE);
+        rim.setColor(0xCCFF5A6A);
+        rim.setStrokeWidth(Math.max(2f, r * 0.03f));
+        c.drawCircle(cx, cy, r, rim);
+    }
+
+    /** "NOVA" silver + "AI" red wordmark, centred on cx. */
+    private static void drawWordmark(Canvas c, float cx, float y, float size) {
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setTextSize(size);
+        p.setTypeface(Typeface.DEFAULT_BOLD);
+        p.setLetterSpacing(0.14f);
+        float wNova = p.measureText("NOVA ");
+        float wAi = p.measureText("AI");
+        float x = cx - (wNova + wAi) / 2f;
+        p.setColor(0xFFE8E8EE);
+        c.drawText("NOVA ", x, y, p);
+        p.setColor(0xFFFF2B40);
+        c.drawText("AI", x + wNova, y, p);
+    }
 
     /** Drawn cinematic card fallback when no AI image is available. */
     static Bitmap drawSceneCard(int width, int height, VideoGen.Scene scene,
@@ -469,84 +546,182 @@ public class VideoMaker {
         Canvas c = new Canvas(bmp);
         int[] g = CARD_GRADIENTS[index % CARD_GRADIENTS.length];
         Paint bg = new Paint();
-        bg.setShader(new LinearGradient(0, 0, width, height,
+        bg.setShader(new LinearGradient(0, 0, width * 0.7f, height,
                 g[0], g[1], Shader.TileMode.CLAMP));
         c.drawRect(0, 0, width, height, bg);
-        // Decorative rings + red planet motif (NOVA design language).
-        Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
-        ring.setStyle(Paint.Style.STROKE);
-        ring.setColor(0x55FF2A3C);
-        float cx = width * 0.82f, cy = height * 0.20f;
-        float baseR = Math.min(width, height) * 0.16f;
-        for (int i = 0; i < 3; i++) {
-            ring.setStrokeWidth(3 + i * 2);
-            c.drawCircle(cx, cy, baseR * (1f + i * 0.45f), ring);
+        drawStars(c, width, height, index);
+        float min = Math.min(width, height);
+        boolean wide = width > height;
+        // Planet sits high; text block owns the lower centre.
+        drawPlanetMotif(c, width * (wide ? 0.80f : 0.72f),
+                height * (wide ? 0.30f : 0.20f), min * 0.145f);
+        // Elegant scene label, top-left: SCENE 01 with a thin red rule.
+        Paint label = new Paint(Paint.ANTI_ALIAS_FLAG);
+        label.setColor(0xFFFF5A6A);
+        label.setTextSize(min * 0.030f);
+        label.setTypeface(Typeface.DEFAULT_BOLD);
+        label.setLetterSpacing(0.30f);
+        float lx = width * 0.07f, ly = height * (wide ? 0.14f : 0.09f);
+        c.drawText("SCENE " + (index + 1 < 10 ? "0" : "") + (index + 1), lx, ly, label);
+        Paint rule = new Paint(Paint.ANTI_ALIAS_FLAG);
+        rule.setColor(0xFFFF2B40);
+        c.drawRoundRect(new RectF(lx, ly + min * 0.022f,
+                lx + min * 0.11f, ly + min * 0.022f + Math.max(4f, min * 0.006f)),
+                4f, 4f, rule);
+        // Real subtitle large; topic quieter beneath its own rule.
+        float subY = height * (wide ? 0.60f : 0.54f);
+        drawCenteredText(c, scene.subtitle, width, subY, min * 0.066f,
+                Color.WHITE, true);
+        if (o.topic != null && !o.topic.trim().isEmpty()
+                && !o.topic.trim().equals(scene.subtitle == null ? "" : scene.subtitle.trim())) {
+            float ty = subY + min * 0.115f;
+            c.drawRoundRect(new RectF(width / 2f - min * 0.055f, ty - min * 0.052f,
+                    width / 2f + min * 0.055f, ty - min * 0.052f + Math.max(4f, min * 0.006f)),
+                    4f, 4f, rule);
+            drawCenteredText(c, o.topic, width, ty, min * 0.036f, 0xFFD9B8BF, false);
         }
-        Paint planet = new Paint(Paint.ANTI_ALIAS_FLAG);
-        planet.setShader(new LinearGradient(cx - baseR, cy - baseR,
-                cx + baseR, cy + baseR, 0xFFFF5A6A, 0xFF8A0E1E,
-                Shader.TileMode.CLAMP));
-        c.drawCircle(cx, cy, baseR * 0.72f, planet);
-        // Big scene number watermark.
-        Paint num = new Paint(Paint.ANTI_ALIAS_FLAG);
-        num.setColor(0x22FFFFFF);
-        num.setTextSize(Math.min(width, height) * 0.42f);
-        num.setTypeface(Typeface.DEFAULT_BOLD);
-        c.drawText(String.valueOf(index + 1), width * 0.05f, height * 0.46f, num);
-        // Centre subtitle, large.
-        drawCenteredText(c, scene.subtitle, width, height * 0.56f,
-                Math.min(width, height) * 0.062f, Color.WHITE, true);
-        drawCenteredText(c, o.topic, width, height * 0.56f
-                        + Math.min(width, height) * 0.10f,
-                Math.min(width, height) * 0.034f, 0xFFFFC9CF, false);
+        drawWordmark(c, width / 2f, height * 0.945f, min * 0.032f);
+        drawVignette(c, width, height);
         return bmp;
+    }
+
+    private static class LaidOut {
+        List<String> lines;
+        float size;
+    }
+
+    /**
+     * Wrap with VideoGen.wrapSubtitle, then shrink the type until every
+     * line fits the safe width (88%) and the line cap — long Bengali
+     * subtitles get smaller, never clipped at the frame edge.
+     */
+    private static LaidOut layoutText(String text, int width, float size,
+                                      boolean bold, int maxLines) {
+        LaidOut out = new LaidOut();
+        out.lines = new ArrayList<>();
+        out.size = size;
+        if (text == null || text.trim().isEmpty()) return out;
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        if (bold) p.setTypeface(Typeface.DEFAULT_BOLD);
+        float s = size;
+        for (int attempt = 0; attempt < 12; attempt++) {
+            int maxChars = Math.max(8, (int) (width * 0.88f / (s * 0.50f)));
+            List<String> lines = VideoGen.wrapSubtitle(text, maxChars);
+            p.setTextSize(s);
+            boolean fits = lines.size() <= maxLines;
+            for (String ln : lines) {
+                if (p.measureText(ln) > width * 0.88f) { fits = false; break; }
+            }
+            out.lines = lines;
+            out.size = s;
+            if (fits || s <= size * 0.55f) break;
+            s *= 0.92f;
+        }
+        if (out.lines.size() > maxLines) {
+            out.lines = new ArrayList<>(out.lines.subList(0, maxLines));
+            int last = maxLines - 1;
+            out.lines.set(last, out.lines.get(last) + "…");
+        }
+        return out;
+    }
+
+    /** Stroke-under-fill text: readable on any scene, no boxy backing. */
+    private static void drawLaidOut(Canvas c, LaidOut lo, float x, float centerY,
+                                    int color, boolean bold, boolean centred) {
+        if (lo.lines.isEmpty()) return;
+        float lineH = lo.size * 1.34f;
+        float startY = centerY - (lo.lines.size() - 1) * lineH / 2f;
+        Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeJoin(Paint.Join.ROUND);
+        stroke.setStrokeWidth(Math.max(3f, lo.size * 0.16f));
+        stroke.setColor(0xE6020005);
+        stroke.setTextSize(lo.size);
+        Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        fill.setColor(color);
+        fill.setTextSize(lo.size);
+        fill.setShadowLayer(lo.size * 0.10f, 0, lo.size * 0.045f, 0xB3000000);
+        if (bold) {
+            stroke.setTypeface(Typeface.DEFAULT_BOLD);
+            fill.setTypeface(Typeface.DEFAULT_BOLD);
+        }
+        if (centred) {
+            stroke.setTextAlign(Paint.Align.CENTER);
+            fill.setTextAlign(Paint.Align.CENTER);
+        }
+        for (int i = 0; i < lo.lines.size(); i++) {
+            float y = startY + i * lineH;
+            c.drawText(lo.lines.get(i), x, y, stroke);
+            c.drawText(lo.lines.get(i), x, y, fill);
+        }
     }
 
     private static void drawCenteredText(Canvas c, String text, int width,
                                          float y, float textSize,
                                          int color, boolean bold) {
-        if (text == null || text.trim().isEmpty()) return;
-        int maxChars = Math.max(10, (int) (width / (textSize * 0.52f)));
-        List<String> lines = VideoGen.wrapSubtitle(text, maxChars);
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setColor(color);
-        p.setTextSize(textSize);
-        p.setTextAlign(Paint.Align.CENTER);
-        if (bold) p.setTypeface(Typeface.DEFAULT_BOLD);
-        p.setShadowLayer(textSize * 0.08f, 0, textSize * 0.04f, 0xCC000000);
-        float lineH = textSize * 1.25f;
-        float startY = y - (lines.size() - 1) * lineH / 2f;
-        for (int i = 0; i < lines.size(); i++) {
-            c.drawText(lines.get(i), width / 2f, startY + i * lineH, p);
-        }
+        drawLaidOut(c, layoutText(text, width, textSize, bold, 3),
+                width / 2f, y, color, bold, true);
     }
 
-    /** Pre-rendered transparent subtitle/title overlay for one scene. */
+    /** Pre-rendered transparent subtitle overlay for one scene. */
     private static Bitmap subtitleOverlay(int width, int height,
                                           VideoGen.Scene scene,
                                           String title, boolean first,
                                           boolean cardScene) {
         Bitmap bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);
-        // Bottom dark gradient for readability.
+        // Deep multi-stop bottom scrim: subtitles sit in cinema black.
         Paint grad = new Paint();
-        float gradTop = height * 0.68f;
+        float gradTop = height * 0.56f;
         grad.setShader(new LinearGradient(0, gradTop, 0, height,
-                0x00000000, 0xB3000000, Shader.TileMode.CLAMP));
+                new int[]{0x00000000, 0x66020005, 0xE6020005},
+                new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
         c.drawRect(0, gradTop, width, height, grad);
         if (!cardScene) {
-            float size = Math.min(width, height) * 0.048f;
-            drawCenteredText(c, scene.subtitle, width, height * 0.88f,
-                    size, Color.WHITE, true);
+            // Larger, mobile-readable; anchored so 3 lines keep a safe
+            // bottom margin instead of running off the frame.
+            float size = Math.min(width, height) * 0.058f;
+            LaidOut lo = layoutText(scene.subtitle, width, size, true, 3);
+            float lineH = lo.size * 1.34f;
+            float bottom = height - Math.min(width, height) * 0.055f;
+            float centerY = bottom - (lo.lines.size() - 1) * lineH / 2f;
+            // Thin red rule above the subtitle block.
+            Paint rule = new Paint(Paint.ANTI_ALIAS_FLAG);
+            rule.setColor(0xFFFF2B40);
+            float ry = centerY - (lo.lines.size() - 1) * lineH / 2f - lo.size * 0.95f;
+            c.drawRoundRect(new RectF(width / 2f - lo.size * 0.9f, ry,
+                    width / 2f + lo.size * 0.9f, ry + Math.max(4f, lo.size * 0.09f)),
+                    4f, 4f, rule);
+            drawLaidOut(c, lo, width / 2f, centerY, Color.WHITE, true, true);
         }
-        if (first) {
-            Paint top = new Paint();
-            top.setShader(new LinearGradient(0, 0, 0, height * 0.30f,
-                    0x99000000, 0x00000000, Shader.TileMode.CLAMP));
-            c.drawRect(0, 0, width, height * 0.30f, top);
-            drawCenteredText(c, title, width, height * 0.13f,
-                    Math.min(width, height) * 0.055f, 0xFFFFE14D, true);
-        }
+        return bmp;
+    }
+
+    /**
+     * First-scene title card, drawn on its own overlay so the frame
+     * loop can fade it in, hold, and fade it out over the opening.
+     */
+    private static Bitmap titleOverlay(int width, int height, String title) {
+        Bitmap bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        float min = Math.min(width, height);
+        Paint top = new Paint();
+        top.setShader(new LinearGradient(0, 0, 0, height * 0.46f,
+                new int[]{0xC4020005, 0x59020005, 0x00000000},
+                new float[]{0f, 0.6f, 1f}, Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, width, height * 0.46f, top);
+        drawWordmark(c, width / 2f, height * 0.085f + min * 0.03f, min * 0.034f);
+        Paint rule = new Paint(Paint.ANTI_ALIAS_FLAG);
+        rule.setColor(0xFFFF2B40);
+        float ry = height * 0.085f + min * 0.075f;
+        c.drawRoundRect(new RectF(width / 2f - min * 0.07f, ry,
+                width / 2f + min * 0.07f, ry + Math.max(4f, min * 0.007f)),
+                4f, 4f, rule);
+        LaidOut lo = layoutText(title, width, min * 0.068f, true, 2);
+        float lineH = lo.size * 1.30f;
+        drawLaidOut(c, lo, width / 2f,
+                ry + min * 0.055f + (lo.lines.size() - 1) * lineH / 2f + lo.size * 0.5f,
+                Color.WHITE, true, true);
         return bmp;
     }
 
@@ -577,24 +752,58 @@ public class VideoMaker {
         Bitmap out = base.copy(Bitmap.Config.ARGB_8888, true);
         if (base != firstScene && base != out) base.recycle();
         Canvas c = new Canvas(out);
+        float min = Math.min(w, h);
+        // Dark scrim rising from the bottom + vignette for contrast.
         Paint grad = new Paint();
-        grad.setShader(new LinearGradient(0, h * 0.45f, 0, h,
-                0x00000000, 0xD9000000, Shader.TileMode.CLAMP));
-        c.drawRect(0, h * 0.45f, w, h, grad);
-        drawCenteredText(c, title, w, h * 0.80f,
-                Math.min(w, h) * 0.085f, 0xFFFFE14D, true);
-        // Red badge.
+        grad.setShader(new LinearGradient(0, h * 0.34f, 0, h,
+                new int[]{0x00000000, 0x73020005, 0xF2020005},
+                new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+        c.drawRect(0, h * 0.34f, w, h, grad);
+        drawVignette(c, w, h);
+        // Planet motif + wordmark, top-left; badge top-right. No clutter.
+        drawPlanetMotif(c, min * 0.13f, min * 0.14f, min * 0.062f);
+        Paint wm = new Paint(Paint.ANTI_ALIAS_FLAG);
+        wm.setTextSize(min * 0.042f);
+        wm.setTypeface(Typeface.DEFAULT_BOLD);
+        wm.setLetterSpacing(0.12f);
+        float wx = min * 0.23f, wy = min * 0.155f;
+        wm.setColor(0xFFE8E8EE);
+        c.drawText("NOVA ", wx, wy, wm);
+        wm.setColor(0xFFFF2B40);
+        c.drawText("AI", wx + wm.measureText("NOVA "), wy, wm);
+        // Big bold title, bottom-left, measured to fit.
+        LaidOut lo = layoutText(title, (int) (w * 0.94f), min * 0.115f, true, 3);
+        float lineH = lo.size * 1.28f;
+        float margin = w * 0.055f;
+        float bottom = h - min * 0.075f;
+        float centerY = bottom - (lo.lines.size() - 1) * lineH / 2f;
+        Paint rule = new Paint(Paint.ANTI_ALIAS_FLAG);
+        rule.setColor(0xFFFF2B40);
+        float ry = centerY - (lo.lines.size() - 1) * lineH / 2f - lo.size * 1.02f;
+        c.drawRoundRect(new RectF(margin, ry, margin + min * 0.16f,
+                ry + Math.max(5f, min * 0.011f)), 5f, 5f, rule);
+        drawLaidOut(c, lo, margin, centerY, Color.WHITE, true, false);
+        // Red gradient badge, sized to its real text.
         String badge = o.format == VideoGen.FORMAT_SHORTS ? "SHORTS" : "পুরা ভিডিও";
-        Paint bp = new Paint(Paint.ANTI_ALIAS_FLAG);
-        bp.setColor(0xFFE0112B);
-        float bw = Math.min(w, h) * 0.34f, bh = Math.min(w, h) * 0.085f;
-        c.drawRoundRect(w - bw - 24, 24, w - 24, 24 + bh, bh / 2, bh / 2, bp);
         Paint bt = new Paint(Paint.ANTI_ALIAS_FLAG);
         bt.setColor(Color.WHITE);
-        bt.setTextSize(bh * 0.55f);
+        bt.setTextSize(min * 0.052f);
         bt.setTextAlign(Paint.Align.CENTER);
         bt.setTypeface(Typeface.DEFAULT_BOLD);
-        c.drawText(badge, w - 24 - bw / 2f, 24 + bh * 0.72f, bt);
+        float bw = bt.measureText(badge) + min * 0.11f;
+        float bh = min * 0.098f;
+        float bx1 = w - min * 0.045f, by0 = min * 0.045f;
+        Paint bp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        bp.setShader(new LinearGradient(bx1 - bw, by0, bx1, by0 + bh,
+                0xFFFF2B40, 0xFF8A0014, Shader.TileMode.CLAMP));
+        bp.setShadowLayer(min * 0.02f, 0, min * 0.008f, 0x99000000);
+        c.drawRoundRect(new RectF(bx1 - bw, by0, bx1, by0 + bh), bh / 2, bh / 2, bp);
+        Paint brim = new Paint(Paint.ANTI_ALIAS_FLAG);
+        brim.setStyle(Paint.Style.STROKE);
+        brim.setColor(0xFFFF8A96);
+        brim.setStrokeWidth(2.5f);
+        c.drawRoundRect(new RectF(bx1 - bw, by0, bx1, by0 + bh), bh / 2, bh / 2, brim);
+        c.drawText(badge, bx1 - bw / 2f, by0 + bh * 0.68f, bt);
         return out;
     }
 
@@ -618,7 +827,7 @@ public class VideoMaker {
         vFormat.setInteger(MediaFormat.KEY_COLOR_FORMAT,
                 MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible);
         vFormat.setInteger(MediaFormat.KEY_BIT_RATE,
-                width > height ? 5_000_000 : 4_500_000);
+                width > height ? 5_500_000 : 5_000_000);
         vFormat.setInteger(MediaFormat.KEY_FRAME_RATE, FPS);
         vFormat.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2);
 
@@ -661,6 +870,10 @@ public class VideoMaker {
             int curScene = -1;
             Bitmap sceneBase = null;    // 1.12x cover for Ken Burns crop
             Bitmap overlay = null;
+            Bitmap titleCard = null;    // first-scene title, faded in loop
+            Paint framePaint = new Paint(Paint.FILTER_BITMAP_FLAG
+                    | Paint.ANTI_ALIAS_FLAG);
+            Paint fadePaint = new Paint();
             boolean zoomIn = true;
 
             for (int f = 0; f < totalFrames; f++) {
@@ -684,26 +897,60 @@ public class VideoMaker {
                     overlay = subtitleOverlay(width, height,
                             script.scenes.get(sceneIdx), script.title,
                             sceneIdx == 0, card);
+                    if (titleCard != null) { titleCard.recycle(); titleCard = null; }
+                    if (sceneIdx == 0) {
+                        titleCard = titleOverlay(width, height, script.title);
+                    }
                     zoomIn = sceneIdx % 2 == 0;
                 }
 
-                // Ken Burns: crop window shrinks (zoom in) or grows.
+                // Ken Burns: smootherstep-eased, sub-pixel crop rect with
+                // bitmap filtering — no linear crawl, no 1px jitter.
                 double sceneT = sceneMs[curScene] <= 0 ? 0
                         : (double) (tMs - sceneStartMs[curScene]) / sceneMs[curScene];
                 sceneT = Math.max(0, Math.min(1, sceneT));
-                double zoom = zoomIn ? 1.0 + 0.10 * sceneT : 1.10 - 0.10 * sceneT;
-                int cropW = (int) (sceneBase.getWidth() / zoom);
-                int cropH = (int) (sceneBase.getHeight() / zoom);
-                cropW = Math.min(cropW, sceneBase.getWidth());
-                cropH = Math.min(cropH, sceneBase.getHeight());
-                int panX = (int) ((sceneBase.getWidth() - cropW)
-                        * (zoomIn ? sceneT : 1 - sceneT));
-                int panY = (sceneBase.getHeight() - cropH) / 2;
+                double e = sceneT * sceneT * sceneT
+                        * (sceneT * (sceneT * 6 - 15) + 10); // smootherstep
+                double zoom = zoomIn ? 1.0 + 0.085 * e : 1.085 - 0.085 * e;
+                float cropW = (float) Math.min(sceneBase.getWidth(),
+                        sceneBase.getWidth() / zoom);
+                float cropH = (float) Math.min(sceneBase.getHeight(),
+                        sceneBase.getHeight() / zoom);
+                float panX = (float) ((sceneBase.getWidth() - cropW)
+                        * (zoomIn ? e : 1 - e));
+                float panY = (float) ((sceneBase.getHeight() - cropH)
+                        * (zoomIn ? 0.35 + 0.30 * e : 0.65 - 0.30 * e));
                 Canvas c = new Canvas(frame);
-                c.drawBitmap(sceneBase,
-                        new Rect(panX, panY, panX + cropW, panY + cropH),
-                        new Rect(0, 0, width, height), null);
+                // No drawBitmap(Bitmap,RectF,RectF,Paint) overload exists;
+                // a Matrix gives the same sub-pixel crop+scale.
+                Matrix kb = new Matrix();
+                float sx = width / cropW, sy = height / cropH;
+                kb.setScale(sx, sy);
+                kb.postTranslate(-panX * sx, -panY * sy);
+                c.drawBitmap(sceneBase, kb, framePaint);
                 c.drawBitmap(overlay, 0, 0, null);
+                // Title card: fade in 0-0.45s, hold, out by 3.1s.
+                if (titleCard != null && tMs < 3100) {
+                    int alpha;
+                    if (tMs < 450) alpha = (int) (255 * tMs / 450.0);
+                    else if (tMs < 2300) alpha = 255;
+                    else alpha = (int) (255 * (3100 - tMs) / 800.0);
+                    fadePaint.setAlpha(Math.max(0, Math.min(255, alpha)));
+                    c.drawBitmap(titleCard, 0, 0, fadePaint);
+                }
+                // Gentle fade from/to black at the very ends.
+                long fadeMs = 420;
+                int black = 0;
+                if (tMs < fadeMs) black = (int) (255 * (1 - (double) tMs / fadeMs));
+                else if (totalMs - tMs < fadeMs) {
+                    black = (int) (255 * (1 - (double) (totalMs - tMs) / fadeMs));
+                }
+                if (black > 0) {
+                    fadePaint.setAlpha(Math.max(0, Math.min(255, black)));
+                    fadePaint.setColor(Color.BLACK);
+                    c.drawRect(0, 0, width, height, fadePaint);
+                    fadePaint.setColor(Color.WHITE);
+                }
 
                 feedVideoFrame(vCodec, frame, pixels, tMs * 1000L);
                 drain(vCodec, true, state, 10000);
@@ -738,6 +985,7 @@ public class VideoMaker {
             muxerStarted = state.muxerStarted;
             if (sceneBase != null) sceneBase.recycle();
             if (overlay != null) overlay.recycle();
+            if (titleCard != null) titleCard.recycle();
             frame.recycle();
         } finally {
             try { vCodec.stop(); } catch (Exception ignored) { }

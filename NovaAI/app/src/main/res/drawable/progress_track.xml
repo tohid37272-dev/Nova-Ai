@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:id="@android:id/background">
-        <shape android:shape="rectangle"><corners android:radius="6dp" /><solid android:color="#33060E" /></shape>
+        <shape android:shape="rectangle"><corners android:radius="8dp" /><solid android:color="#33060E" /></shape>
     </item>
     <item android:id="@android:id/progress">
-        <clip><shape android:shape="rectangle"><corners android:radius="6dp" />
-            <gradient android:startColor="#8A0014" android:endColor="#FF2B40" android:angle="0" /></shape></clip>
+        <clip><shape android:shape="rectangle"><corners android:radius="8dp" />
+            <gradient android:startColor="#8A0014" android:centerColor="#E8112D" android:endColor="#FF5A6A" android:angle="0" /></shape></clip>
     </item>
 </layer-list>

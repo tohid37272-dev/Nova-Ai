@@ -124,6 +124,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
+        Ui.polishTree(findViewById(android.R.id.content));
 
         homePanel = findViewById(R.id.homePanel);
         chatPanel = findViewById(R.id.chatPanel);
@@ -256,6 +257,8 @@ public class MainActivity extends Activity {
         updateBriefing();
         handleWakeIntent(getIntent());
         handleExternalIntent(getIntent());
+        // v4.9: press animation on every tappable (cards, nav, mic)
+        Ui.polishTree(findViewById(android.R.id.content));
     }
 
     @Override
@@ -382,11 +385,33 @@ public class MainActivity extends Activity {
         startActivity(new Intent(this, SettingsActivity.class));
     }
 
+    private View currentPanel;
+
     private void showPanel(View panel) {
+        boolean changed = currentPanel != panel;
+        currentPanel = panel;
         homePanel.setVisibility(panel == homePanel ? View.VISIBLE : View.GONE);
         chatPanel.setVisibility(panel == chatPanel ? View.VISIBLE : View.GONE);
         triggersPanel.setVisibility(panel == triggersPanel ? View.VISIBLE : View.GONE);
         listeningPanel.setVisibility(panel == listeningPanel ? View.VISIBLE : View.GONE);
+        if (changed && panel != null) Ui.animateIn(panel);
+        // Bottom nav: selected tab glows red, others stay soft.
+        int[][] nav = {{R.id.navHome, 0}, {R.id.navChat, 1},
+                {R.id.navTriggers, 2}};
+        View[] panels = {homePanel, chatPanel, triggersPanel};
+        for (int[] n : nav) {
+            View tab = findViewById(n[0]);
+            if (tab instanceof android.view.ViewGroup) {
+                boolean sel = panel == panels[n[1]];
+                android.view.ViewGroup g = (android.view.ViewGroup) tab;
+                for (int i = 0; i < g.getChildCount(); i++) {
+                    if (g.getChildAt(i) instanceof TextView) {
+                        ((TextView) g.getChildAt(i)).setTextColor(
+                                sel ? 0xFFFF5A6A : 0xFFD9B8BF);
+                    }
+                }
+            }
+        }
         if (panel == chatPanel && !greeted) {
             greeted = true;
             String userName = pref(SettingsActivity.KEY_USER_NAME);
@@ -441,13 +466,20 @@ public class MainActivity extends Activity {
     private void buildWaveform() {
         LinearLayout row = findViewById(R.id.waveRow);
         Random rnd = new Random(7);
-        for (int i = 0; i < 42; i++) {
+        for (int i = 0; i < 36; i++) {
             View bar = new View(this);
-            int h = 14 + rnd.nextInt(46);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(7, h);
-            lp.setMargins(3, 0, 3, 0);
+            int h = Ui.dp(this, 10 + rnd.nextInt(38));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    Ui.dp(this, 4), h);
+            lp.setMargins(Ui.dp(this, 2), 0, Ui.dp(this, 2), 0);
             bar.setLayoutParams(lp);
-            bar.setBackgroundColor(0xFFFF1E2D);
+            android.graphics.drawable.GradientDrawable barBg =
+                    new android.graphics.drawable.GradientDrawable(
+                            android.graphics.drawable.GradientDrawable
+                                    .Orientation.BOTTOM_TOP,
+                            new int[]{0xFF8A0014, 0xFFFF2B40, 0xFFFF7A88});
+            barBg.setCornerRadius(Ui.dp(this, 4));
+            bar.setBackground(barBg);
             row.addView(bar);
             ScaleAnimation wave = new ScaleAnimation(1f, 1f, 0.35f, 1f,
                     Animation.RELATIVE_TO_SELF, 0.5f, Animation.RELATIVE_TO_SELF, 0.5f);
@@ -474,8 +506,11 @@ public class MainActivity extends Activity {
                 start, full.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         tv.setText(full);
         tv.setTextSize(16);
+        tv.setLineSpacing(0f, 1.25f);
         tv.setTextColor(Color.WHITE);
-        tv.setPadding(38, 26, 38, 26);
+        int padH = Ui.dp(this, 18), padV = Ui.dp(this, 13);
+        tv.setPadding(padH, padV, padH, padV);
+        tv.setElevation(Ui.dp(this, 3));
         tv.setBackgroundResource(isUser ? R.drawable.bubble_user : R.drawable.bubble_ai);
         tv.setMaxWidth((int) (getResources().getDisplayMetrics().widthPixels * 0.72));
         // Row: glowing orb avatar beside NOVA bubbles, bubble right-aligned for user.
@@ -484,13 +519,13 @@ public class MainActivity extends Activity {
         row.setGravity(isUser ? Gravity.END : Gravity.START);
         LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        rowLp.setMargins(4, 8, 4, 8);
+        rowLp.setMargins(Ui.dp(this, 2), Ui.dp(this, 5), Ui.dp(this, 2), Ui.dp(this, 5));
         row.setLayoutParams(rowLp);
         if (!isUser) {
             android.widget.ImageView avatar = new android.widget.ImageView(this);
             int sz = (int) (40 * getResources().getDisplayMetrics().density);
             LinearLayout.LayoutParams avLp = new LinearLayout.LayoutParams(sz, sz);
-            avLp.setMargins(0, 4, 14, 0);
+            avLp.setMargins(0, Ui.dp(this, 2), Ui.dp(this, 10), 0);
             avatar.setLayoutParams(avLp);
             avatar.setImageResource(R.drawable.nova_avatar);
             row.addView(avatar);
@@ -518,7 +553,7 @@ public class MainActivity extends Activity {
         TextView label = findViewById(R.id.onlineLabel);
         if (label != null) {
             label.setText(ready ? "● Online" : "● Offline — Settings-এ key বসাও");
-            label.setTextColor(ready ? 0xFF4ADE80 : 0xFF9A7B82);
+            label.setTextColor(ready ? 0xFF4ADE80 : 0xFFB08D96);
         }
     }
 
@@ -1290,7 +1325,7 @@ public class MainActivity extends Activity {
     // ---------- v2: Camera Vision ----------
     private void startVision() {
         imageMode = "vision";
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, R.style.NovaDialog)
                 .setTitle("👁 ছবি দেখো")
                 .setItems(new String[]{"📷 ক্যামেরা দিয়ে ছবি তোলো", "🖼 গ্যালারি থেকে ছবি বাছো"}, (d, which) -> {
                     if (which == 0) takePhoto();
@@ -1342,7 +1377,7 @@ public class MainActivity extends Activity {
 
     private void startQr() {
         imageMode = "qr";
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, R.style.NovaDialog)
                 .setTitle("📷 QR Scan")
                 .setMessage("QR code-এর ছবি তোলো বা গ্যালারি থেকে বাছো — NOVA পড়ে link/লেখা বের করে দেবে। (Photo-based scan, live camera scan না।)")
                 .setItems(new String[]{"📷 ক্যামেরা দিয়ে ছবি তোলো", "🖼 গ্যালারি থেকে ছবি বাছো"}, (d, which) -> {
@@ -1354,7 +1389,7 @@ public class MainActivity extends Activity {
 
     private void startScreenshot() {
         imageMode = "screenshot";
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, R.style.NovaDialog)
                 .setTitle("🖼 Screenshot বোঝা")
                 .setMessage("Screenshot বাছো — লেখা পড়ে বাংলায় বুঝিয়ে দেব। অন্য অ্যাপ থেকে screenshot Share করলেও হবে।")
                 .setItems(new String[]{"🖼 গ্যালারি থেকে screenshot বাছো"}, (d, which) -> pickPhoto())
@@ -1900,7 +1935,7 @@ public class MainActivity extends Activity {
         if (content.isEmpty()) return;
         final String c = content;
         boolean isLink = c.startsWith("http://") || c.startsWith("https://");
-        AlertDialog.Builder b = new AlertDialog.Builder(this)
+        AlertDialog.Builder b = new AlertDialog.Builder(this, R.style.NovaDialog)
                 .setTitle("📷 QR পড়া হয়েছে")
                 .setMessage(c)
                 .setPositiveButton("📋 Copy", (d, w) -> {
@@ -1931,7 +1966,7 @@ public class MainActivity extends Activity {
         // Honest Android limit: no silent screen capture. User takes a
         // screenshot, then picks/shares it and NOVA explains it.
         showPanel(chatPanel);
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, R.style.NovaDialog)
                 .setTitle("🖼 এই স্ক্রিন বোঝাও")
                 .setMessage("Android চুপিচুপি স্ক্রিনের ছবি তুলতে দেয় না। "
                         + "যে স্ক্রিনটা বোঝাতে চাও সেটার screenshot নাও "
@@ -2184,12 +2219,12 @@ public class MainActivity extends Activity {
         row.setGravity(Gravity.START);
         LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        rowLp.setMargins(4, 8, 4, 8);
+        rowLp.setMargins(Ui.dp(this, 2), Ui.dp(this, 5), Ui.dp(this, 2), Ui.dp(this, 5));
         row.setLayoutParams(rowLp);
         android.widget.ImageView avatar = new android.widget.ImageView(this);
         int sz = (int) (40 * getResources().getDisplayMetrics().density);
         LinearLayout.LayoutParams avLp = new LinearLayout.LayoutParams(sz, sz);
-        avLp.setMargins(0, 4, 14, 0);
+        avLp.setMargins(0, Ui.dp(this, 2), Ui.dp(this, 10), 0);
         avatar.setLayoutParams(avLp);
         avatar.setImageResource(R.drawable.nova_avatar);
         row.addView(avatar);

@@ -60,6 +60,8 @@ public class SplashActivity extends Activity {
                 out.putExtra("nova_action", action);
             }
             startActivity(out);
+            overridePendingTransition(android.R.anim.fade_in,
+                    android.R.anim.fade_out);
             finish();
         }, 2100);
     }

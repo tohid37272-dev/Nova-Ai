@@ -59,7 +59,7 @@ import java.util.concurrent.TimeUnit;
 /**
  * v4.8 — 🎙 কণ্ঠ স্টুডিও (Voice Studio), red/black like the Menu.
  *
- * Md's reference screenshots: কী বানাবেন? hub, কণ্ঠ বাছুন with
+ * Md's reference screenshots: কী বানাবে? hub, কণ্ঠ বাছুন with
  * category chips + persona cards, কাজের ধরন ও স্ক্রিপ্ট (২৬ ধরন),
  * ভয়েস ক্লোন, নতুন কণ্ঠ, কথা থেকে লেখা (SRT), নয়েজ পরিষ্কার, জমা.
  * Only the working ability is added; NOVA's design stays.
@@ -130,38 +130,22 @@ public class VoiceStudioActivity extends Activity {
         tv.setText(text);
         tv.setTextSize(sp);
         tv.setTextColor(color);
-        if (bold) tv.setTypeface(tv.getTypeface(), android.graphics.Typeface.BOLD);
+        Ui.styleLabel(tv, sp, bold);
         return tv;
     }
 
     private Button glassBtn(String text) {
-        Button b = new Button(this);
-        b.setText(text);
-        b.setAllCaps(false);
-        b.setTextColor(Color.WHITE);
-        b.setTextSize(15);
-        b.setBackgroundResource(R.drawable.glass_card);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, dp(5), 0, dp(5));
-        b.setLayoutParams(lp);
-        return b;
+        return Ui.button(this, text, false);
     }
 
     private Button redBtn(String text) {
-        Button b = glassBtn(text);
-        b.setBackgroundResource(R.drawable.btn_red);
-        return b;
+        return Ui.button(this, text, true);
     }
 
     private EditText field(String hint) {
         EditText et = new EditText(this);
         et.setHint(hint);
-        et.setTextColor(Color.WHITE);
-        et.setHintTextColor(0xFF9A7B82);
-        et.setBackgroundResource(R.drawable.field_bg);
-        et.setPadding(dp(16), dp(14), dp(16), dp(14));
+        Ui.styleField(et);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -171,15 +155,7 @@ public class VoiceStudioActivity extends Activity {
     }
 
     private TextView card(String text) {
-        TextView tv = label(text, 15, Color.WHITE, false);
-        tv.setBackgroundResource(R.drawable.glass_card);
-        tv.setPadding(dp(16), dp(14), dp(16), dp(14));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(0, dp(6), 0, dp(6));
-        tv.setLayoutParams(lp);
-        return tv;
+        return Ui.cardText(this, text);
     }
 
     private void toast(String msg) {
@@ -230,9 +206,9 @@ public class VoiceStudioActivity extends Activity {
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         tlp.setMargins(dp(14), 0, 0, 0);
         titles.setLayoutParams(tlp);
-        titles.addView(label("🎙 কণ্ঠ স্টুডিও", 24, Color.WHITE, true));
+        titles.addView(label("🎙 কণ্ঠ স্টুডিও", 26, Color.WHITE, true));
         titles.addView(label("কণ্ঠ বাছো, স্ক্রিপ্ট বানাও, গলা তৈরি করো",
-                13, 0xFFC9A3AB, false));
+                13, 0xFFD9B8BF, false));
         head.addView(titles);
         box.addView(head);
 
@@ -246,6 +222,8 @@ public class VoiceStudioActivity extends Activity {
             case "joma": buildJoma(box); break;
             default: buildHub(box); break;
         }
+        Ui.polishTree(root);
+        Ui.animateIn(root);
     }
 
     private void openScreen(String s) {
@@ -253,32 +231,75 @@ public class VoiceStudioActivity extends Activity {
         build();
     }
 
-    // ---------- কী বানাবেন? hub ----------
+    // ---------- কী বানাবে? hub ----------
     private void buildHub(LinearLayout box) {
-        TextView h = label("কী বানাবেন?", 22, Color.WHITE, true);
-        h.setPadding(0, dp(16), 0, dp(6));
+        TextView h = label("কী বানাবে?", 24, Color.WHITE, true);
+        h.setPadding(0, dp(18), 0, dp(10));
         box.addView(h);
         VoiceStudio.Persona sel = VoiceStudio.selectedPersona(this);
-        box.addView(card("এখনকার কণ্ঠ: " + sel.name + " (" + sel.style + ")"
-                + (elevenKey().isEmpty()
-                        ? "\nElevenLabs key নেই — ফোনের গলা দিয়ে চলবে। Settings-এ key বসালে আসল গলা পাবে।"
-                        : "\nElevenLabs key আছে ✓")));
+        LinearLayout now = new LinearLayout(this);
+        now.setOrientation(LinearLayout.HORIZONTAL);
+        now.setGravity(Gravity.CENTER_VERTICAL);
+        now.setBackground(Ui.glass(this, 22, true));
+        now.setElevation(dp(3));
+        now.setPadding(dp(18), dp(16), dp(18), dp(16));
+        LinearLayout.LayoutParams nowLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        nowLp.setMargins(0, 0, 0, dp(10));
+        now.setLayoutParams(nowLp);
+        now.addView(Ui.avatar(this, sel.name.substring(0, 1),
+                sel.name.hashCode(), 52));
+        LinearLayout nowText = new LinearLayout(this);
+        nowText.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams ntLp = new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        ntLp.setMargins(dp(14), 0, 0, 0);
+        nowText.setLayoutParams(ntLp);
+        nowText.addView(label("এখনকার কণ্ঠ: " + sel.name + " (" + sel.style + ")",
+                16, Color.WHITE, true));
+        nowText.addView(label(elevenKey().isEmpty()
+                        ? "ElevenLabs key নেই — ফোনের গলা দিয়ে চলবে। Settings-এ key বসালে আসল গলা পাবে।"
+                        : "ElevenLabs key আছে ✓ আসল গলায় শুনবে।",
+                13, 0xFFD9B8BF, false));
+        now.addView(nowText);
+        box.addView(now);
 
         String[][] cards = {
-                {"🎙 কণ্ঠ বাছুন", "মুখে চাপ দিয়ে শুনুন, পছন্দের গলা বেছে নিন", "voices"},
-                {"📝 কাজের ধরন ও স্ক্রিপ্ট", "সেলস, খবর, টিপস, বিজ্ঞাপনসহ ২৬টা ধরন। টপিক দিলে লেখাও তৈরি", "script"},
-                {"🧬 ভয়েস ক্লোন", "একবার রেকর্ড করুন, তারপর যা লিখবেন আপনার গলায় শুনবেন", "clone"},
-                {"✨ নতুন কণ্ঠ", "বর্ণনা লিখলেই কণ্ঠ তৈরি", "design"},
-                {"📄 কথা থেকে লেখা", "অডিও বা ভিডিও থেকে SRT", "srt"},
-                {"🔇 নয়েজ পরিষ্কার", "অডিওর পেছনের শব্দ কমিয়ে পরিষ্কার করা", "noise"},
-                {"🗂 জমা", "আমার তৈরি স্ক্রিপ্ট, অডিও, SRT আর ভিডিও", "joma"},
+                {"🎙", "কণ্ঠ বাছুন", "মুখে চাপ দিয়ে শোনো, পছন্দের গলা বেছে নাও", "voices"},
+                {"📝", "কাজের ধরন ও স্ক্রিপ্ট", "সেলস, খবর, টিপস, বিজ্ঞাপনসহ ২৬টা ধরন। টপিক দিলে লেখাও তৈরি", "script"},
+                {"🧬", "ভয়েস ক্লোন", "একবার রেকর্ড করো, তারপর যা লিখবে তোমার গলায় শুনবে", "clone"},
+                {"✨", "নতুন কণ্ঠ", "বর্ণনা লিখলেই কণ্ঠ তৈরি", "design"},
+                {"📄", "কথা থেকে লেখা", "অডিও বা ভিডিও থেকে SRT subtitle", "srt"},
+                {"🔇", "নয়েজ পরিষ্কার", "অডিওর পেছনের শব্দ কমিয়ে পরিষ্কার করা", "noise"},
+                {"🗂", "জমা", "আমার তৈরি স্ক্রিপ্ট, অডিও, SRT আর ভিডিও", "joma"},
         };
         for (String[] c : cards) {
-            final String target = c[2];
-            TextView tv = card(c[0] + "\n" + c[1]);
-            tv.setTextSize(16);
-            tv.setOnClickListener(v -> openScreen(target));
-            box.addView(tv);
+            final String target = c[3];
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            Ui.cardSurface(row);
+            row.setPadding(dp(16), dp(16), dp(16), dp(16));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(0, dp(5), 0, dp(5));
+            row.setLayoutParams(lp);
+            row.addView(Ui.avatar(this, c[0], c[1].hashCode(), 52));
+            LinearLayout texts = new LinearLayout(this);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            tLp.setMargins(dp(14), 0, dp(8), 0);
+            texts.setLayoutParams(tLp);
+            texts.addView(label(c[1], 17, Color.WHITE, true));
+            texts.addView(label(c[2], 13, 0xFFD9B8BF, false));
+            row.addView(texts);
+            row.addView(label("›", 28, 0xFFFF5A6A, true));
+            row.setContentDescription(c[1]);
+            row.setOnClickListener(v -> openScreen(target));
+            box.addView(row);
         }
     }
 
@@ -287,8 +308,8 @@ public class VoiceStudioActivity extends Activity {
         TextView h = label("কণ্ঠ বাছুন", 22, Color.WHITE, true);
         h.setPadding(0, dp(16), 0, 0);
         box.addView(h);
-        box.addView(label("▶ চাপ দিয়ে শুনুন, পছন্দ হলে বাছুন চাপুন",
-                13, 0xFFC9A3AB, false));
+        box.addView(label("▶ চাপ দিয়ে শোনো, পছন্দ হলে বাছুন চাপো",
+                13, 0xFFD9B8BF, false));
 
         LinearLayout chips = new LinearLayout(this);
         chips.setOrientation(LinearLayout.HORIZONTAL);
@@ -299,7 +320,7 @@ public class VoiceStudioActivity extends Activity {
                     0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
             lp.setMargins(dp(3), dp(8), dp(3), dp(8));
             chip.setLayoutParams(lp);
-            if (cat.equals(category)) chip.setBackgroundResource(R.drawable.btn_red);
+            Ui.chip(chip, cat.equals(category));
             chip.setOnClickListener(v -> {
                 root.removeAllViews();
                 ScrollView scroll = new ScrollView(this);
@@ -323,6 +344,7 @@ public class VoiceStudioActivity extends Activity {
                 head.addView(t);
                 inner.addView(head);
                 buildVoices(inner, c);
+                Ui.polishTree(root);
             });
             chips.addView(chip);
         }
@@ -337,64 +359,66 @@ public class VoiceStudioActivity extends Activity {
             return;
         }
         String selectedId = prefs().getString(VoiceStudio.KEY_PERSONA, "");
-        for (int r = 0; r < list.size(); r += 2) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            for (int col = 0; col < 2 && r + col < list.size(); col++) {
-                final VoiceStudio.Persona p = list.get(r + col);
-                LinearLayout cardBox = new LinearLayout(this);
-                cardBox.setOrientation(LinearLayout.VERTICAL);
-                cardBox.setGravity(Gravity.CENTER_HORIZONTAL);
-                cardBox.setBackgroundResource(R.drawable.glass_card);
-                cardBox.setPadding(dp(10), dp(14), dp(10), dp(14));
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-                lp.setMargins(dp(5), dp(5), dp(5), dp(5));
-                cardBox.setLayoutParams(lp);
-
-                TextView avatar = label(p.name.substring(0, 1), 30, Color.WHITE, true);
-                avatar.setGravity(Gravity.CENTER);
-                avatar.setBackgroundResource(R.drawable.send_circle);
-                avatar.setLayoutParams(new LinearLayout.LayoutParams(dp(64), dp(64)));
-                cardBox.addView(avatar);
-                TextView name = label(p.name, 18, Color.WHITE, true);
-                name.setGravity(Gravity.CENTER);
-                cardBox.addView(name);
-                TextView style = label(p.style
-                        + ("female".equals(p.gender) ? " · নারী" : " · পুরুষ"),
-                        13, 0xFFC9A3AB, false);
-                style.setGravity(Gravity.CENTER);
-                cardBox.addView(style);
-
-                Button preview = glassBtn("▶ শুনুন");
-                preview.setOnClickListener(v -> previewPersona(p));
-                cardBox.addView(preview);
-                boolean isSel = p.id.equals(selectedId);
-                Button choose = isSel ? redBtn("✓ বাছাই করা") : glassBtn("বাছুন");
-                choose.setOnClickListener(v -> {
-                    VoiceStudio.selectPersona(this, p);
-                    toast(p.name + "-এর গলা বাছাই হলো। এখন থেকে NOVA আর ভিডিও narration এই গলায় হবে।");
-                    build();
-                });
-                cardBox.addView(choose);
-                if (p.custom) {
-                    Button del = glassBtn("🗑 মুছে দাও");
-                    del.setOnClickListener(v -> confirmDeleteCustom(p));
-                    cardBox.addView(del);
-                }
-                row.addView(cardBox);
+        for (VoiceStudio.Persona persona : list) {
+            final VoiceStudio.Persona p = persona;
+            boolean isSel = p.id.equals(selectedId);
+            LinearLayout cardBox = new LinearLayout(this);
+            cardBox.setOrientation(LinearLayout.HORIZONTAL);
+            cardBox.setGravity(Gravity.CENTER_VERTICAL);
+            cardBox.setBackground(Ui.glass(this, 22, isSel));
+            cardBox.setElevation(dp(3));
+            cardBox.setPadding(dp(16), dp(14), dp(14), dp(14));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(0, dp(5), 0, dp(5));
+            cardBox.setLayoutParams(lp);
+            cardBox.addView(Ui.avatar(this, p.name.substring(0, 1),
+                    p.name.hashCode(), 60));
+            LinearLayout texts = new LinearLayout(this);
+            texts.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            tLp.setMargins(dp(14), 0, dp(8), 0);
+            texts.setLayoutParams(tLp);
+            texts.addView(label(p.name, 18, Color.WHITE, true));
+            texts.addView(label(p.style
+                    + ("female".equals(p.gender) ? " · নারী" : " · পুরুষ"),
+                    13, 0xFFD9B8BF, false));
+            cardBox.addView(texts);
+            Button preview = glassBtn("▶");
+            preview.setContentDescription(p.name + " শোনো");
+            LinearLayout.LayoutParams pvLp = new LinearLayout.LayoutParams(
+                    dp(52), dp(52));
+            pvLp.setMargins(0, 0, dp(8), 0);
+            preview.setLayoutParams(pvLp);
+            preview.setOnClickListener(v -> previewPersona(p));
+            cardBox.addView(preview);
+            Button choose = isSel ? redBtn("✓ বাছাই করা") : glassBtn("বাছুন");
+            choose.setLayoutParams(new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(52)));
+            choose.setOnClickListener(v -> {
+                VoiceStudio.selectPersona(this, p);
+                toast(p.name + "-এর গলা বাছাই হলো। এখন থেকে NOVA আর ভিডিও narration এই গলায় হবে।");
+                build();
+            });
+            cardBox.addView(choose);
+            if (p.custom) {
+                Button del = glassBtn("🗑");
+                del.setContentDescription(p.name + " মুছে দাও");
+                LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(
+                        dp(52), dp(52));
+                dLp.setMargins(dp(8), 0, 0, 0);
+                del.setLayoutParams(dLp);
+                del.setOnClickListener(v -> confirmDeleteCustom(p));
+                cardBox.addView(del);
             }
-            if (list.size() % 2 == 1 && r + 1 >= list.size()) {
-                android.view.View spacer = new android.view.View(this);
-                spacer.setLayoutParams(new LinearLayout.LayoutParams(0, dp(10), 1f));
-                row.addView(spacer);
-            }
-            box.addView(row);
+            box.addView(cardBox);
         }
     }
 
     private void confirmDeleteCustom(VoiceStudio.Persona p) {
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, R.style.NovaDialog)
                 .setTitle(p.name + " মুছে দেবে?")
                 .setMessage("এই কণ্ঠটা জমা থেকে মুছে যাবে"
                         + (p.elevenId.isEmpty() ? "।"
@@ -503,7 +527,7 @@ public class VoiceStudioActivity extends Activity {
         h.setPadding(0, dp(16), 0, 0);
         box.addView(h);
         box.addView(label("ধরন বেছে টপিক দিলে লেখাও তৈরি",
-                13, 0xFFC9A3AB, false));
+                13, 0xFFD9B8BF, false));
 
         final TextView typeLabel = label("ধরন: " + scriptType, 16, 0xFFFF5A6A, true);
         typeLabel.setPadding(0, dp(12), 0, dp(4));
@@ -518,7 +542,7 @@ public class VoiceStudioActivity extends Activity {
                         0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
                 lp.setMargins(dp(3), dp(3), dp(3), dp(3));
                 b.setLayoutParams(lp);
-                if (type.equals(scriptType)) b.setBackgroundResource(R.drawable.btn_red);
+                Ui.chip(b, type.equals(scriptType));
                 b.setOnClickListener(v -> {
                     scriptType = type;
                     typeLabel.setText("ধরন: " + scriptType);
@@ -536,7 +560,7 @@ public class VoiceStudioActivity extends Activity {
         topic.setLayoutParams(new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         topicRow.addView(topic);
-        Button mic = glassBtn("🎙");
+        Button mic = Ui.button(this, "🎙", true);
         mic.setLayoutParams(new LinearLayout.LayoutParams(dp(56),
                 LinearLayout.LayoutParams.WRAP_CONTENT));
         mic.setOnClickListener(v -> dictateInto(topic));
@@ -553,13 +577,13 @@ public class VoiceStudioActivity extends Activity {
                     0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
             lp.setMargins(dp(3), dp(3), dp(3), dp(3));
             b.setLayoutParams(lp);
-            if (len == scriptLength) b.setBackgroundResource(R.drawable.btn_red);
+            Ui.chip(b, len == scriptLength);
             b.setOnClickListener(v -> { scriptLength = l; build(); });
             lenRow.addView(b);
         }
         box.addView(lenRow);
 
-        final TextView status = label("", 14, 0xFFC9A3AB, false);
+        final TextView status = label("", 14, 0xFFD9B8BF, false);
         box.addView(status);
         final EditText scriptBox = field("স্ক্রিপ্ট এখানে আসবে");
         scriptBox.setMinLines(6);
@@ -606,7 +630,7 @@ public class VoiceStudioActivity extends Activity {
         });
         box.addView(gen);
 
-        Button listen = glassBtn("▶ শুনুন (বাছাই করা কণ্ঠে)");
+        Button listen = glassBtn("▶ শোনো (বাছাই করা কণ্ঠে)");
         listen.setOnClickListener(v -> {
             String s = scriptBox.getText().toString().trim();
             if (s.isEmpty()) { toast("আগে স্ক্রিপ্ট বানাও।"); return; }
@@ -626,7 +650,7 @@ public class VoiceStudioActivity extends Activity {
         });
         box.addView(audio);
 
-        Button video = glassBtn("🎬 এই স্ক্রিপ্টে ভিডিও বানাও");
+        Button video = Ui.button(this, "🎬 এই স্ক্রিপ্টে ভিডিও বানাও", true);
         video.setOnClickListener(v -> {
             String t = topic.getText().toString().trim();
             if (t.isEmpty()) t = lastScriptTopic;
@@ -810,7 +834,7 @@ public class VoiceStudioActivity extends Activity {
         TextView h = label("ভয়েস ক্লোন", 22, Color.WHITE, true);
         h.setPadding(0, dp(16), 0, 0);
         box.addView(h);
-        box.addView(card("একবার রেকর্ড করুন, তারপর যা লিখবেন আপনার গলায় শুনবেন।\n"
+        box.addView(card("একবার রেকর্ড করো, তারপর যা লিখবে তোমার গলায় শুনবে।\n"
                 + "⚠️ শুধু নিজের গলা ক্লোন করা যাবে। অন্য কারো গলা ক্লোন করা যাবে না।"));
 
         final EditText name = field("কণ্ঠের নাম — যেমন: আমার গলা");
@@ -825,7 +849,7 @@ public class VoiceStudioActivity extends Activity {
         final TextView status = label(cloneSample != null && cloneSample.exists()
                 ? "রেকর্ড তৈরি ✓ (" + (cloneSample.length() / 1024) + " KB)"
                 : "30–60 সেকেন্ড নিজের গলায় পরিষ্কার করে কিছু বলো।",
-                14, 0xFFC9A3AB, false);
+                14, 0xFFD9B8BF, false);
         box.addView(status);
 
         final Button recBtn = redBtn(recording ? "⏹ রেকর্ড থামাও" : "🎙 রেকর্ড শুরু করো");
@@ -1016,7 +1040,7 @@ public class VoiceStudioActivity extends Activity {
         final EditText desc = field("কেমন গলা চাও বর্ণনা লেখো");
         desc.setMinLines(2);
         box.addView(desc);
-        final TextView status = label("", 14, 0xFFC9A3AB, false);
+        final TextView status = label("", 14, 0xFFD9B8BF, false);
         box.addView(status);
         Button make = redBtn("✨ কণ্ঠ তৈরি করো");
         make.setOnClickListener(v -> {
@@ -1059,7 +1083,7 @@ public class VoiceStudioActivity extends Activity {
         box.addView(card("অডিও বা ভিডিও থেকে SRT subtitle বানাও।\n"
                 + "Gemini key লাগবে, ফাইল সর্বোচ্চ 15 MB। বড় ফাইল হলে "
                 + "ছোট করে আবার দাও।"));
-        srtStatus = label("", 14, 0xFFC9A3AB, false);
+        srtStatus = label("", 14, 0xFFD9B8BF, false);
         box.addView(srtStatus);
         srtProgress = new ProgressBar(this, null,
                 android.R.attr.progressBarStyleHorizontal);
@@ -1165,7 +1189,7 @@ public class VoiceStudioActivity extends Activity {
         box.addView(card("অডিওর পেছনের শব্দ কমিয়ে গলা পরিষ্কার করা।\n"
                 + "এটা সাধারণ cleanup, studio AI না — বেশি নয়েজে "
                 + "পুরোপুরি পরিষ্কার নাও হতে পারে।"));
-        noiseStatus = label("", 14, 0xFFC9A3AB, false);
+        noiseStatus = label("", 14, 0xFFD9B8BF, false);
         box.addView(noiseStatus);
         noiseProgress = new ProgressBar(this, null,
                 android.R.attr.progressBarStyleHorizontal);
@@ -1363,7 +1387,7 @@ public class VoiceStudioActivity extends Activity {
         h.setPadding(0, dp(16), 0, 0);
         box.addView(h);
         box.addView(label("আমার তৈরি স্ক্রিপ্ট, অডিও, SRT আর ভিডিও",
-                13, 0xFFC9A3AB, false));
+                13, 0xFFD9B8BF, false));
         JSONArray arr = Store.list(this, Store.STUDIO_FILES);
         JSONArray videos = Store.list(this, Store.VIDEOS);
         if (arr.length() == 0 && videos.length() == 0) {
@@ -1410,7 +1434,7 @@ public class VoiceStudioActivity extends Activity {
         cardBox.setLayoutParams(lp);
         cardBox.addView(label(iconFor(kind) + " " + o.optString("text", "ফাইল"),
                 16, Color.WHITE, true));
-        if (!when.isEmpty()) cardBox.addView(label(when, 12, 0xFFC9A3AB, false));
+        if (!when.isEmpty()) cardBox.addView(label(when, 13, 0xFFD9B8BF, false));
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         Button open = glassBtn("▶ খোলো");
@@ -1427,7 +1451,7 @@ public class VoiceStudioActivity extends Activity {
             Button del = glassBtn("🗑");
             del.setLayoutParams(new LinearLayout.LayoutParams(
                     0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            del.setOnClickListener(v -> new AlertDialog.Builder(this)
+            del.setOnClickListener(v -> new AlertDialog.Builder(this, R.style.NovaDialog)
                     .setTitle("জমা থেকে মুছে দেবে?")
                     .setMessage("তালিকা থেকে মুছবে। আসল ফাইল Gallery/Downloads-এ থেকে যেতে পারে।")
                     .setPositiveButton("হ্যাঁ, মুছো", (d, w) -> {

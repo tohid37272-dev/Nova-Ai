@@ -103,18 +103,12 @@ public class VideoGenActivity extends Activity {
         tv.setText(text);
         tv.setTextSize(sp);
         tv.setTextColor(color);
-        if (bold) tv.setTypeface(tv.getTypeface(), android.graphics.Typeface.BOLD);
+        Ui.styleLabel(tv, sp, bold);
         return tv;
     }
 
     private Button glassBtn(String text) {
-        Button b = new Button(this);
-        b.setText(text);
-        b.setAllCaps(false);
-        b.setTextColor(Color.WHITE);
-        b.setTextSize(15);
-        b.setBackgroundResource(R.drawable.glass_card);
-        return b;
+        return Ui.button(this, text, false);
     }
 
     private void build() {
@@ -134,9 +128,9 @@ public class VideoGenActivity extends Activity {
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
         tlp.setMargins(dp(14), 0, 0, 0);
         titles.setLayoutParams(tlp);
-        titles.addView(label("🎬 AI Video Generator", 24, Color.WHITE, true));
+        titles.addView(label("🎬 AI Video Generator", 26, Color.WHITE, true));
         titles.addView(label("YouTube-এর জন্য topic বললেই ভিডিও তৈরি",
-                13, 0xFFC9A3AB, false));
+                13, 0xFFD9B8BF, false));
         head.addView(titles);
         root.addView(head);
 
@@ -166,13 +160,11 @@ public class VideoGenActivity extends Activity {
         topicField = new EditText(this);
         topicField.setHint("যেমন: রানা প্লাজা ধসের সত্যি ঘটনা");
         topicField.setTextColor(Color.WHITE);
-        topicField.setHintTextColor(0xFF9A7B82);
-        topicField.setBackgroundResource(R.drawable.field_bg);
-        topicField.setPadding(dp(16), dp(14), dp(16), dp(14));
+        Ui.styleField(topicField);
         topicField.setLayoutParams(new LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         topicRow.addView(topicField);
-        Button mic = glassBtn("🎙");
+        Button mic = Ui.button(this, "🎙", true);
         mic.setLayoutParams(new LinearLayout.LayoutParams(dp(56), dp(56)));
         mic.setOnClickListener(v -> dictateTopic());
         topicRow.addView(mic);
@@ -196,9 +188,8 @@ public class VideoGenActivity extends Activity {
         refreshChips();
 
         box.addView(spacer(18));
-        generateBtn = glassBtn("🎬 ভিডিও বানাও");
+        generateBtn = Ui.button(this, "🎬 ভিডিও বানাও", true);
         generateBtn.setTextSize(18);
-        generateBtn.setBackgroundResource(R.drawable.btn_red);
         generateBtn.setLayoutParams(new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(58)));
         generateBtn.setOnClickListener(v -> startGenerate());
@@ -217,6 +208,11 @@ public class VideoGenActivity extends Activity {
         progressBar = new ProgressBar(this, null,
                 android.R.attr.progressBarStyleHorizontal);
         progressBar.setMax(100);
+        progressBar.setProgressDrawable(getDrawable(R.drawable.progress_track));
+        LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(10));
+        pbLp.setMargins(0, dp(14), 0, dp(4));
+        progressBar.setLayoutParams(pbLp);
         progressBar.setVisibility(View.GONE);
         box.addView(progressBar);
         statusText = label("", 15, Color.WHITE, false);
@@ -238,6 +234,8 @@ public class VideoGenActivity extends Activity {
             setGeneratingUi(true);
             statusText.setText("একটা ভিডিও তৈরি হচ্ছে...");
         }
+        Ui.polishTree(root);
+        Ui.animateIn(root);
     }
 
     private View spacer(int h) {
@@ -275,8 +273,7 @@ public class VideoGenActivity extends Activity {
 
     private void markSelected(List<Button> btns, int selected) {
         for (int i = 0; i < btns.size(); i++) {
-            btns.get(i).setBackgroundResource(i == selected
-                    ? R.drawable.btn_red : R.drawable.glass_card);
+            Ui.chip(btns.get(i), i == selected);
         }
     }
 
@@ -405,7 +402,7 @@ public class VideoGenActivity extends Activity {
             if (i > 0) tags.append(", ");
             tags.append(r.tags.get(i));
         }
-        TextView tagView = label("Tags: " + tags, 14, 0xFFC9A3AB, false);
+        TextView tagView = label("Tags: " + tags, 14, 0xFFD9B8BF, false);
         tagView.setPadding(0, dp(8), 0, dp(8));
         resultBox.addView(tagView);
 
@@ -429,7 +426,9 @@ public class VideoGenActivity extends Activity {
         resultBox.addView(row2);
         resultBox.addView(label("Upload করার সময় AI content disclosure-এ "
                 + "Yes দিও। Thumbnail আর upload-notes-ও সেভ হয়েছে "
-                + "(Pictures/NOVA আর Download/NOVA)।", 13, 0xFFC9A3AB, false));
+                + "(Pictures/NOVA আর Download/NOVA)।", 13, 0xFFD9B8BF, false));
+        Ui.polishTree(resultBox);
+        Ui.animateIn(resultBox);
     }
 
     private Button copyBtn(String labelText, String text) {
@@ -478,8 +477,8 @@ public class VideoGenActivity extends Activity {
         historyBox.removeAllViews();
         JSONArray arr = Store.list(this, Store.VIDEOS);
         if (arr.length() == 0) {
-            historyBox.addView(label("এখনো কোনো ভিডিও বানানো হয়নি। "
-                    + "উপরে topic দিয়ে প্রথমটা বানাও।", 14, 0xFFC9A3AB, false));
+            historyBox.addView(Ui.empty(this, "🎬",
+                    "এখনো কোনো ভিডিও বানানো হয়নি।\nউপরে topic দিয়ে প্রথমটা বানাও।"));
             return;
         }
         SimpleDateFormat fmt = new SimpleDateFormat("dd MMM, hh:mm a", Locale.US);
@@ -508,7 +507,7 @@ public class VideoGenActivity extends Activity {
                     + "  •  " + it.optLong("duration", 0) + " সেকেন্ড"
                     + (it.optInt("format", 0) == VideoGen.FORMAT_SHORTS
                     ? "  •  Shorts" : "  •  YouTube"),
-                    13, 0xFFC9A3AB, false));
+                    13, 0xFFD9B8BF, false));
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             Button play = glassBtn("▶ Play");
@@ -527,10 +526,11 @@ public class VideoGenActivity extends Activity {
             card.addView(row);
             historyBox.addView(card);
         }
+        Ui.polishTree(historyBox);
     }
 
     private void confirmDelete(JSONObject item) {
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, R.style.NovaDialog)
                 .setTitle("ভিডিও মুছবে?")
                 .setMessage("\"" + item.optString("text", "") + "\" মুছে ফেললে "
                         + "ফোন থেকে ভিডিওটাও চলে যাবে। নিশ্চিত?")

@@ -89,17 +89,13 @@ public class VoiceConversationActivity extends Activity
         t.setText(text);
         t.setTextSize(size);
         t.setTextColor(color);
-        if (bold) t.setTypeface(t.getTypeface(), android.graphics.Typeface.BOLD);
+        Ui.styleLabel(t, size, bold);
         return t;
     }
 
     private Button roundBtn(String text) {
-        Button b = new Button(this);
-        b.setText(text);
-        b.setAllCaps(false);
-        b.setTextColor(Color.WHITE);
+        Button b = Ui.button(this, text, false);
         b.setTextSize(14);
-        b.setBackgroundResource(R.drawable.glass_card);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(56), 1f);
         lp.setMargins(dp(4), dp(4), dp(4), dp(4));
         b.setLayoutParams(lp);
@@ -122,7 +118,7 @@ public class VoiceConversationActivity extends Activity
         modeText = label("", 14, 0xFFFF5A6A, true);
         modeText.setGravity(Gravity.CENTER);
         root.addView(modeText);
-        statusText = label("🎙 Voice Conversation", 15, 0xFFB9A8B0, false);
+        statusText = label("🎙 Voice Conversation", 15, 0xFFD9B8BF, false);
         statusText.setGravity(Gravity.CENTER);
         root.addView(statusText);
 
@@ -144,7 +140,8 @@ public class VoiceConversationActivity extends Activity
 
         youText = label("তুমি: —", 15, 0xFFFFC9CF, false);
         youText.setBackgroundResource(R.drawable.glass_card);
-        youText.setPadding(dp(14), dp(10), dp(14), dp(10));
+        youText.setPadding(dp(18), dp(14), dp(18), dp(14));
+        youText.setElevation(dp(3));
         LinearLayout.LayoutParams yLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -154,7 +151,8 @@ public class VoiceConversationActivity extends Activity
 
         novaText = label("NOVA: —", 15, Color.WHITE, false);
         novaText.setBackgroundResource(R.drawable.glass_card);
-        novaText.setPadding(dp(14), dp(10), dp(14), dp(10));
+        novaText.setPadding(dp(18), dp(14), dp(18), dp(14));
+        novaText.setElevation(dp(3));
         LinearLayout.LayoutParams nLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -189,13 +187,17 @@ public class VoiceConversationActivity extends Activity
         Button briefingBtn = roundBtn("☀️ ব্রিফিং শোনাও");
         briefingBtn.setOnClickListener(v -> speakBriefing());
         row2.addView(briefingBtn);
-        Button endBtn = roundBtn("📴 কথা শেষ");
-        endBtn.setBackgroundResource(R.drawable.btn_red);
+        Button endBtn = Ui.button(this, "📴 কথা শেষ", true);
+        LinearLayout.LayoutParams endLp = new LinearLayout.LayoutParams(0, dp(56), 1f);
+        endLp.setMargins(dp(4), dp(4), dp(4), dp(4));
+        endBtn.setLayoutParams(endLp);
         endBtn.setOnClickListener(v -> endCall(true));
         row2.addView(endBtn);
         root.addView(row2);
 
+        Ui.polishTree(root);
         setContentView(root);
+        Ui.animateIn(root);
         updateModeLabel();
 
         tts = new TextToSpeech(this, status -> {
@@ -254,15 +256,21 @@ public class VoiceConversationActivity extends Activity
     private void addTranscript(String who, String text, boolean isUser) {
         TextView t = label(who + ": " + text, 14,
                 isUser ? 0xFFFFC9CF : Color.WHITE, false);
-        t.setPadding(dp(8), dp(4), dp(8), dp(4));
+        t.setPadding(dp(14), dp(10), dp(14), dp(10));
+        t.setBackgroundResource(isUser
+                ? R.drawable.bubble_user : R.drawable.bubble_ai);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        tlp.gravity = isUser ? Gravity.END : Gravity.START;
+        tlp.setMargins(dp(4), dp(4), dp(4), dp(4));
+        t.setLayoutParams(tlp);
         transcriptBox.addView(t);
         while (transcriptBox.getChildCount() > 80) transcriptBox.removeViewAt(0);
         contextLines.add(who + ": " + text);
         while (contextLines.size() > 12) contextLines.remove(0);
         transcriptScroll.post(() ->
                 transcriptScroll.fullScroll(ScrollView.FOCUS_DOWN));
-        contextLines.add(who + ": " + text);
-        while (contextLines.size() > 12) contextLines.remove(0);
     }
 
     // ---------- Call flow ----------

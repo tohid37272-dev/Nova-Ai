@@ -291,15 +291,11 @@ public class FloatingBubbleService extends Service {
     }
 
     private Button panelBtn(String text) {
-        Button b = new Button(this);
-        b.setText(text);
-        b.setAllCaps(false);
-        b.setTextColor(Color.WHITE);
-        b.setTextSize(15);
-        b.setBackgroundResource(R.drawable.glass_card);
+        Button b = Ui.button(this, text, false);
+        b.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(50));
-        lp.setMargins(0, dp(6), 0, 0);
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(54));
+        lp.setMargins(0, dp(5), 0, 0);
         b.setLayoutParams(lp);
         return b;
     }
@@ -309,7 +305,8 @@ public class FloatingBubbleService extends Service {
         panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setBackgroundResource(R.drawable.glass_card);
-        panel.setPadding(dp(16), dp(14), dp(16), dp(14));
+        panel.setPadding(dp(18), dp(16), dp(18), dp(16));
+        panel.setElevation(dp(8));
         TextView title = new TextView(this);
         title.setText("NOVA AI");
         title.setTextColor(Color.WHITE);
