@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="comment_service_label">Md AI Office — Roki/Bablu comment</string>
+    <string name="comment_service_description">Roki (Instagram) আর Bablu (Facebook) তোমার comment screen থেকে comment পড়ে, আর তুমি approve করলেই শুধু reply পাঠায়। Approve ছাড়া কখনো কিছু পাঠায় না।</string>
+</resources>

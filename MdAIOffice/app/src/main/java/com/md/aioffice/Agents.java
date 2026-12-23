@@ -52,7 +52,8 @@ public final class Agents {
     // ---------- command routing ----------
     public enum Kind {
         STOP, ALL_REPORT, AGENT_REPORT, THUMBNAIL, EDIT_REEL, DM_GUIDE,
-        VIEWS, COMMENTS, GREET, CHAT, OPEN_AGENT
+        VIEWS, COMMENTS, GREET, CHAT, OPEN_AGENT, UPLOAD, REPLY_COMMENTS,
+        DAY_END, CONNECT
     }
 
     public static final class Action {
@@ -92,6 +93,28 @@ public final class Agents {
         int agent = namedAgent(s);
         boolean report = has(low, "report", "রিপোর্ট", "খবর", "কী অবস্থা", "কি অবস্থা",
                 "কাজ কেমন", "আপডেট", "update");
+        // v1.1: day-end meeting, upload, comment replies, connect
+        if (has(low, "দিন শেষ", "দিনের শেষ", "আজকের সব", "সারাদিনের")
+                && has(low, "meeting", "মিটিং", "report", "রিপোর্ট", "বলো", "হিসাব")) {
+            return new Action(Kind.DAY_END, -1, s);
+        }
+        if (has(low, "upload", "আপলোড", "post করো", "পোস্ট করো", "ছাড়ো", "ছেড়ে দাও")
+                && has(low, "video", "ভিডিও", "reel", "রিল", "instagram",
+                        "ইনস্টাগ্রাম", "facebook", "ফেসবুক", "roki", "রকি",
+                        "bablu", "বাবলু")) {
+            int a = agent == ROKI || agent == BABLU ? agent
+                    : (has(low, "facebook", "ফেসবুক") ? BABLU : ROKI);
+            return new Action(Kind.UPLOAD, a, s);
+        }
+        if (has(low, "comment", "কমেন্ট")
+                && has(low, "উত্তর", "reply", "রিপ্লাই", "পড়ো", "পড়ে", "দাও")) {
+            int a = agent == BABLU ? BABLU : ROKI;
+            return new Action(Kind.REPLY_COMMENTS, a, s);
+        }
+        if (has(low, "connect", "কানেক্ট", "login", "লগইন", "যুক্ত করো")) {
+            int a = agent == BABLU ? BABLU : ROKI;
+            return new Action(Kind.CONNECT, a, s);
+        }
         if (has(low, "সবাই", "সবাইকে", "all", "টিম") && (report || has(low, "বলো", "দাও", "শুনাও", "শোনাও"))) {
             return new Action(Kind.ALL_REPORT, -1, s);
         }
@@ -264,10 +287,14 @@ public final class Agents {
     public static String templateLine(int agent, Kind kind, String context) {
         switch (agent) {
             case ROKI:
+                if (kind == Kind.UPLOAD) return "Boss, video-টা বেছে দিন, caption সাজিয়ে Instagram-এ পাঠিয়ে দিচ্ছি। শেষের Share চাপটা আপনার।";
+                if (kind == Kind.REPLY_COMMENTS) return "Boss, Instagram-এর comment খুলে 💬 বাটনে চাপ দিন, আমি পড়ে ভালো উত্তর সাজাব। আপনার Approve ছাড়া পাঠাব না।";
                 if (kind == Kind.COMMENTS) return "Boss, comment-এর হিসাব Work screen-এ দিলেই আমি গুনে report দেব।";
                 if (kind == Kind.DM_GUIDE) return "Boss, guide-এর লেখা তৈরি। আপনি Approve চাপলেই Instagram খুলব, নিজে নিজে DM পাঠাব না।";
                 return "Boss, আমি Roki, Instagram দেখছি। Comment আর DM-এর report চাইলেই দেব। Tuktuk-এর thumbnail নিয়ে আমার কিছু বলার নাই, হা হা।";
             case BABLU:
+                if (kind == Kind.UPLOAD) return "Boss, video-টা বেছে দিন, caption সাজিয়ে Facebook-এ পাঠিয়ে দিচ্ছি। শেষের Post চাপটা আপনার।";
+                if (kind == Kind.REPLY_COMMENTS) return "Boss, Facebook-এর comment খুলে 💬 বাটনে চাপ দিন, আমি পড়ে ভালো উত্তর সাজাব। আপনার Approve ছাড়া পাঠাব না।";
                 if (kind == Kind.VIEWS) return "Boss, Facebook views-এর সংখ্যাটা দিলেই আগের সঙ্গে তুলনা করে বলব কমলো নাকি বাড়লো।";
                 return "Boss, আমি Bablu, Facebook-এর views পাহারা দিচ্ছি। Views কমলেই সবার আগে জানাব।";
             case TUKTUK:

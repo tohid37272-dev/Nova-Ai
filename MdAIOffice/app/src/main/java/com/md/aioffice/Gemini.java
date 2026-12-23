@@ -141,4 +141,31 @@ public final class Gemini {
             }
         }).start();
     }
+
+    /** Generic one-shot text (caption, reply draft). Callback null on failure. */
+    public static void text(Context ctx, String prompt, Callback cb) {
+        String key = Store.geminiKey(ctx);
+        if (key.isEmpty()) { cb.onResult(null); return; }
+        new Thread(() -> {
+            try {
+                JSONObject body = new JSONObject()
+                        .put("contents", new JSONArray().put(new JSONObject()
+                                .put("parts", new JSONArray().put(
+                                        new JSONObject().put("text", prompt)))))
+                        .put("generationConfig", new JSONObject()
+                                .put("maxOutputTokens", 400)
+                                .put("temperature", 0.8));
+                for (String model : CHAT_MODELS) {
+                    String text = extractText(post(model, key, body));
+                    if (text != null && !text.trim().isEmpty()) {
+                        cb.onResult(text.trim());
+                        return;
+                    }
+                }
+                cb.onResult(null);
+            } catch (Exception e) {
+                cb.onResult(null);
+            }
+        }).start();
+    }
 }

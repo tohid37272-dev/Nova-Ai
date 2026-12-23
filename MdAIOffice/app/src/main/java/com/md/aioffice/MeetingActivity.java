@@ -55,8 +55,10 @@ public class MeetingActivity extends Activity {
         startTime = System.currentTimeMillis();
         tick();
         boolean auto = getIntent().getBooleanExtra("auto_report", false);
+        boolean dayEnd = getIntent().getBooleanExtra("day_end", false);
         main.postDelayed(() -> {
-            if (auto) allReport();
+            if (dayEnd) dayEndReport();
+            else if (auto) allReport();
             else greetings();
         }, 700);
     }
@@ -311,13 +313,8 @@ public class MeetingActivity extends Activity {
 
     // ---------- meeting script ----------
     private String officeContext() {
-        long comments = Store.rokiComments(this);
-        long views = Store.babluViews(this);
-        return "Instagram comments: " + (comments >= 0 ? comments : "হিসাব নাই")
-                + ", বারবার আসা প্রশ্ন: " + Store.rokiRepeated(this)
-                + ", Facebook views: " + (views >= 0 ? views : "হিসাব নাই")
-                + ", thumbnail বানানো: " + Store.countType(this, "thumbnail")
-                + ", reel edit: " + Store.countType(this, "reel");
+        Social.DayStats[] all = Store.allDayStats(this);
+        return Social.daySummary(all).replace("\n", " ");
     }
 
     private void greetings() {
@@ -328,31 +325,7 @@ public class MeetingActivity extends Activity {
     }
 
     private String reportLine(int agent) {
-        switch (agent) {
-            case Agents.ROKI: {
-                long c = Store.rokiComments(this);
-                if (c < 0) return "Boss, Instagram comment-এর হিসাব এখনো পাই নাই। Work screen-এ comment গুলো দিলেই গুনে report দেব, বারবার আসা প্রশ্নও বের করব।";
-                String rep = Store.rokiRepeated(this);
-                return "Boss, Instagram-এ " + c + "টা comment এসেছে।"
-                        + (rep.isEmpty() ? ""
-                        : " অনেকেই জানতে চায়: " + rep + " — ওটা নিয়ে video বানালে ভালো হবে Boss।");
-            }
-            case Agents.BABLU: {
-                long v = Store.babluViews(this);
-                if (v < 0) return "Boss, Facebook views-এর সংখ্যা এখনো পাই নাই। দিলেই আগের সঙ্গে তুলনা করে বলব।";
-                return new Agents.ViewsReport(v, Store.babluPrevViews(this)).spokenBn();
-            }
-            case Agents.TUKTUK: {
-                int n = Store.countType(this, "thumbnail");
-                return "Boss, আমি এখন পর্যন্ত " + n + "টা thumbnail বানিয়েছি। "
-                        + "আমার thumbnail-এই views আসে, Bablu শুধু শুধু আমার দোষ দেয়!";
-            }
-            default: {
-                int n = Store.countType(this, "reel");
-                return "Boss, আমি " + n + "টা reel edit করেছি। "
-                        + "নতুন video দিলেই edit করে দেব, change বললেও করে দেব।";
-            }
-        }
+        return Social.reportScript(agent, Store.dayStats(this, agent));
     }
 
     private void agentReport(int agent) {
@@ -364,6 +337,24 @@ public class MeetingActivity extends Activity {
             say(agent, reportLine(agent));
         }
         banter();
+    }
+
+    /** দিন শেষের meeting: each agent tells the whole day, summary saved. */
+    private void dayEndReport() {
+        say(Agents.ROKI, "Boss, দিন শেষের meeting শুরু করছি। সারাদিনের সব হিসাব একে একে বলছি।");
+        for (int agent : Agents.reportOrder()) {
+            say(agent, reportLine(agent));
+        }
+        banter();
+        sayThen(Agents.BABLU,
+                "Boss, আজকের হিসাব শেষ। কিছু জানতে চাইলে মুখে বলুন, "
+                        + "নাহলে কাল আবার কাজ শুরু হবে।",
+                () -> {
+                    Store.addHistory(this, "report", -1,
+                            "দিন শেষের meeting summary", "",
+                            Social.daySummary(Store.allDayStats(this)));
+                    status("🎙 বলুন Boss, শুনছি...");
+                });
     }
 
     private void banter() {
@@ -404,6 +395,29 @@ public class MeetingActivity extends Activity {
             case VIEWS:
                 agentReport(a.agent >= 0 ? a.agent : Agents.BABLU);
                 return;
+            case DAY_END:
+                dayEndReport();
+                return;
+            case UPLOAD: {
+                int up = a.agent >= 0 ? a.agent : Agents.ROKI;
+                sayThen(up, Agents.templateLine(up, Agents.Kind.UPLOAD, text),
+                        () -> openAgent(up, "upload"));
+                return;
+            }
+            case REPLY_COMMENTS: {
+                int rc = a.agent >= 0 ? a.agent : Agents.ROKI;
+                sayThen(rc, Agents.templateLine(rc, Agents.Kind.REPLY_COMMENTS, text),
+                        () -> openAgent(rc, null));
+                return;
+            }
+            case CONNECT: {
+                int cn = a.agent >= 0 ? a.agent : Agents.ROKI;
+                sayThen(cn, "Boss, connect মানে আপনার নিজের account-এ ওই app-এ "
+                        + "login করা, আর App-control চালু করা। Password এখানে "
+                        + "লাগবে না। " + Agents.NAMES[cn] + "-র screen খুলছি।",
+                        () -> openAgent(cn, null));
+                return;
+            }
             case THUMBNAIL: {
                 String topic = a.payload;
                 sayThen(Agents.TUKTUK,

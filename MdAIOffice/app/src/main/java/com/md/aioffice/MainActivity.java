@@ -3,6 +3,9 @@ package com.md.aioffice;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.TimePickerDialog;
+import android.os.Build;
+import android.provider.Settings;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -28,6 +31,7 @@ public class MainActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         voice = new Voice(this);
+        MeetingAlarm.schedule(this);
         String share = getIntent().getStringExtra("share_text");
         showHome();
         if (share != null && !share.trim().isEmpty()) {
@@ -170,16 +174,25 @@ public class MainActivity extends Activity {
         c.addView(Ui.text(this, "আজকের Report", 19, Ui.TEXT, true));
         Ui.space(c, this, 10);
         LinearLayout stats = Ui.card(this, Ui.BORDER);
-        long comments = Store.rokiComments(this);
-        long views = Store.babluViews(this);
-        stats.addView(statRow("💬 Instagram comments",
-                comments >= 0 ? String.valueOf(comments) : "হিসাব নাই"));
+        Social.DayStats rokiS = Store.dayStats(this, Agents.ROKI);
+        Social.DayStats babluS = Store.dayStats(this, Agents.BABLU);
+        Social.DayStats tuktukS = Store.dayStats(this, Agents.TUKTUK);
+        Social.DayStats ediS = Store.dayStats(this, Agents.EDI);
+        stats.addView(statRow("📤 আজ upload (Instagram+Facebook)",
+                String.valueOf(rokiS.uploadsDone + babluS.uploadsDone)));
+        stats.addView(statRow("💬 আজ comment পড়া / উত্তর",
+                (rokiS.commentsRead + babluS.commentsRead) + " / "
+                        + (rokiS.repliesSent + babluS.repliesSent)));
         stats.addView(statRow("👁 Facebook views",
-                views >= 0 ? String.valueOf(views) : "হিসাব নাই"));
-        stats.addView(statRow("🖼 Thumbnail বানানো",
-                String.valueOf(Store.countType(this, "thumbnail"))));
-        stats.addView(statRow("✂️ Reel edit করা",
-                String.valueOf(Store.countType(this, "reel"))));
+                babluS.views >= 0 ? String.valueOf(babluS.views)
+                        + (babluS.viewsDown() ? " ⚠ কমেছে" : "") : "হিসাব নাই"));
+        stats.addView(statRow("🖼 আজ thumbnail / ✂️ reel",
+                tuktukS.thumbs + " / " + ediS.reels));
+        stats.addView(statRow("🌙 দিন শেষের meeting",
+                Store.meetingEnabled(this)
+                        ? Social.timeBn(Store.meetingHour(this),
+                                Store.meetingMinute(this))
+                        : "বন্ধ"));
         c.addView(stats);
         setScreen(c, 0);
     }
@@ -204,8 +217,8 @@ public class MainActivity extends Activity {
         c.addView(Ui.text(this, "কার কাছে কাজ দেবেন Boss?", 15, Ui.MUTED, false));
         Ui.space(c, this, 14);
         String[] actions = {
-                "💬 Comment report + DM guide",
-                "👁 Facebook views report",
+                "📤 Upload + 💬 comment উত্তর",
+                "📤 Upload + 👁 views + 💬 উত্তর",
                 "🖼 Thumbnail বানাও",
                 "✂️ Reel edit করো"};
         for (int agent = 0; agent < 4; agent++) {
@@ -340,6 +353,13 @@ public class MainActivity extends Activity {
                 20, Ui.TEXT, true), Ui.lp(this,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 12));
+        Social.DayStats rDay = Store.dayStats(this, Agents.ROKI);
+        roki.addView(Ui.text(this, "আজ: upload " + rDay.uploadsDone
+                        + " • comment পড়া " + rDay.commentsRead
+                        + " • উত্তর দেওয়া " + rDay.repliesSent,
+                15, Ui.MUTED, false), Ui.lp(this,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 8));
         String repeated = Store.rokiRepeated(this);
         if (!repeated.isEmpty()) {
             LinearLayout q = Ui.card(this, 0xFFF59E0B);
@@ -394,6 +414,13 @@ public class MainActivity extends Activity {
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 12));
         }
+        Social.DayStats bDay = Store.dayStats(this, Agents.BABLU);
+        bablu.addView(Ui.text(this, "আজ: upload " + bDay.uploadsDone
+                        + " • comment পড়া " + bDay.commentsRead
+                        + " • উত্তর দেওয়া " + bDay.repliesSent,
+                15, Ui.MUTED, false), Ui.lp(this,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 8));
         Button babluBtn = Ui.button(this, "Bablu-র কাছে যাও",
                 Agents.COLORS_DARK[Agents.BABLU], Agents.COLORS[Agents.BABLU]);
         babluBtn.setOnClickListener(v -> openAgent(Agents.BABLU, null));
@@ -401,10 +428,14 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, 12));
         c.addView(bablu);
         Ui.space(c, this, 18);
-        Button listen = Ui.primary(this, "🎙 Meeting-এ শুনো");
+        Button listen = Ui.primary(this, "🌙 দিন শেষের meeting এখনই শুনো");
         listen.setTextSize(18);
         listen.setMinHeight(Ui.dp(this, 62));
-        listen.setOnClickListener(v -> openMeeting(true));
+        listen.setOnClickListener(v -> {
+            Intent i = new Intent(this, MeetingActivity.class);
+            i.putExtra("day_end", true);
+            startActivity(i);
+        });
         c.addView(listen);
         c.addView(Ui.text(this, "AI voice-এ report শুনাবে • ১ মিনিট",
                 13, Ui.MUTED, false));
@@ -445,6 +476,77 @@ public class MainActivity extends Activity {
         c.addView(keys);
         Ui.space(c, this, 14);
 
+        LinearLayout dayEnd = Ui.card(this, Ui.BORDER);
+        dayEnd.addView(Ui.text(this, "🌙 দিন শেষের meeting", 18, Ui.TEXT, true));
+        dayEnd.addView(Ui.text(this,
+                "প্রতিদিন এই সময়ে notification আসবে: \"Boss, দিন শেষের "
+                        + "meeting\"। চাপ দিলেই ৪ জন সারাদিনের সব হিসাব "
+                        + "মুখে বলবে — upload, comment, উত্তর, views, "
+                        + "thumbnail, reel সব।",
+                14, Ui.MUTED, false));
+        TextView timeText = Ui.text(this, "সময়: "
+                + Social.timeBn(Store.meetingHour(this),
+                        Store.meetingMinute(this))
+                + (Store.meetingEnabled(this) ? "" : " (বন্ধ)"),
+                17, Ui.TEXT, true);
+        dayEnd.addView(timeText, Ui.lp(this,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 10));
+        LinearLayout timeBtns = Ui.row(this);
+        Button pickTime = Ui.primary(this, "⏰ সময় বদলাও");
+        pickTime.setOnClickListener(v -> new TimePickerDialog(this,
+                (view, h, m) -> {
+                    Store.saveMeetingTime(this, h, m, true);
+                    MeetingAlarm.schedule(this);
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        requestPermissions(new String[]{
+                                Manifest.permission.POST_NOTIFICATIONS}, 9);
+                    }
+                    Toast.makeText(this, "Boss, প্রতিদিন "
+                            + Social.timeBn(h, m)
+                            + " meeting-এর ডাক আসবে।",
+                            Toast.LENGTH_LONG).show();
+                    showSettings();
+                }, Store.meetingHour(this), Store.meetingMinute(this),
+                false).show());
+        timeBtns.addView(pickTime, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button toggleMeet = Ui.ghost(this,
+                Store.meetingEnabled(this) ? "বন্ধ করো" : "চালু করো");
+        toggleMeet.setOnClickListener(v -> {
+            Store.saveMeetingTime(this, Store.meetingHour(this),
+                    Store.meetingMinute(this), !Store.meetingEnabled(this));
+            MeetingAlarm.schedule(this);
+            showSettings();
+        });
+        LinearLayout.LayoutParams tbp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tbp.setMargins(Ui.dp(this, 8), 0, 0, 0);
+        timeBtns.addView(toggleMeet, tbp);
+        dayEnd.addView(timeBtns, Ui.lp(this,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 12));
+        if (Build.VERSION.SDK_INT >= 31 && !MeetingAlarm.canExact(this)) {
+            dayEnd.addView(Ui.text(this,
+                    "ঠিক সময়ে ডাক পেতে \"Alarms & reminders\" অনুমতি দিন Boss। "
+                            + "না দিলেও ডাক আসবে, একটু দেরি হতে পারে।",
+                    14, 0xFFFBBF24, false), Ui.lp(this,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 10));
+            Button exact = Ui.ghost(this, "Alarm অনুমতি দাও");
+            exact.setOnClickListener(v -> {
+                try {
+                    startActivity(new Intent(
+                            Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM));
+                } catch (Exception ignored) {}
+            });
+            dayEnd.addView(exact, Ui.lp(this,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 8));
+        }
+        c.addView(dayEnd);
+        Ui.space(c, this, 14);
+
         LinearLayout voices = Ui.card(this, Ui.BORDER);
         voices.addView(Ui.text(this, "🎙 গলা test করো", 18, Ui.TEXT, true));
         for (int agent = 0; agent < 4; agent++) {
@@ -467,9 +569,16 @@ public class MainActivity extends Activity {
                 == PackageManager.PERMISSION_GRANTED;
         boolean cam = checkSelfPermission(Manifest.permission.CAMERA)
                 == PackageManager.PERMISSION_GRANTED;
+        boolean notif = Build.VERSION.SDK_INT < 33
+                || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                == PackageManager.PERMISSION_GRANTED;
         perm.addView(Ui.text(this, "🎙 Mic: " + (mic ? "দেওয়া আছে" : "দেওয়া নাই")
                 + "\n🎥 Camera: " + (cam ? "দেওয়া আছে" : "দেওয়া নাই")
-                + " (camera না দিলেও meeting চলবে)", 15, Ui.MUTED, false));
+                + " (camera না দিলেও meeting চলবে)"
+                + "\n🔔 Notification: " + (notif ? "দেওয়া আছে" : "দেওয়া নাই")
+                + "\n💬 App-control (comment পড়া): "
+                + (CommentService.isEnabled(this) ? "চালু আছে" : "বন্ধ — Roki/Bablu screen থেকে চালু করুন"),
+                15, Ui.MUTED, false));
         Button ask = Ui.ghost(this, "Permission দাও");
         ask.setOnClickListener(v -> requestPermissions(new String[]{
                 Manifest.permission.RECORD_AUDIO,
@@ -479,11 +588,12 @@ public class MainActivity extends Activity {
         c.addView(perm);
         Ui.space(c, this, 14);
         LinearLayout about = Ui.card(this, Ui.BORDER);
-        about.addView(Ui.text(this, "Md AI Office v1.0", 16, Ui.TEXT, true));
+        about.addView(Ui.text(this, "Md AI Office v1.1", 16, Ui.TEXT, true));
         about.addView(Ui.text(this,
-                "শুধু ৪টা কাজ: meeting, Instagram report/DM guide, "
-                        + "Facebook views, thumbnail, reel edit। "
-                        + "কিছুই আপনার Approve ছাড়া post/DM/send হবে না।",
+                "শুধু ভিডিওর কাজ: meeting, Roki/Bablu-র upload + comment "
+                        + "পড়া + অনুমতি নিয়ে উত্তর, views report, thumbnail, "
+                        + "reel edit, দিন শেষের meeting। কিছুই আপনার Approve "
+                        + "ছাড়া post/DM/reply যাবে না।",
                 14, Ui.MUTED, false));
         c.addView(about);
         setScreen(c, 3);

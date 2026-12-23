@@ -12,6 +12,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -20,6 +21,7 @@ import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -42,6 +44,17 @@ public class AgentActivity extends Activity {
     private String thumbTopic = "";
     private Bitmap thumbBg = null;
 
+    // Roki/Bablu social state
+    private Uri uploadVideoUri = null;
+    private Uri coverUri = null;
+    private ScrollView scrollView;
+    private View uploadCardView;
+    private TextView connectStatus, uploadStatus, coverStatus;
+    private TextView repeatedText, queueText, reportText;
+    private LinearLayout pendingBox, commentListBox;
+    private EditText topicInput, captionInput, pasteField;
+    private String currentRepeated = "";
+
     // Edi state
     private Uri videoUri = null;
     private float speed = 1f;
@@ -54,8 +67,8 @@ public class AgentActivity extends Activity {
         voice = new Voice(this);
         listener = new Voice.Listener(this);
         switch (agent) {
-            case Agents.ROKI: showRoki(); break;
-            case Agents.BABLU: showBablu(); break;
+            case Agents.ROKI:
+            case Agents.BABLU: showSocial(); break;
             case Agents.TUKTUK: showTuktuk(); break;
             default: showEdi(); break;
         }
@@ -65,6 +78,16 @@ public class AgentActivity extends Activity {
         if (listener != null) listener.stop();
         if (voice != null) voice.shutdown();
         super.onDestroy();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (agent == Agents.ROKI || agent == Agents.BABLU) {
+            refreshConnect();
+            refreshPending();
+            updateQueueText();
+            refreshReport();
+        }
     }
 
     private LinearLayout base(String subtitle) {
@@ -93,7 +116,8 @@ public class AgentActivity extends Activity {
     }
 
     private void setContent(LinearLayout c) {
-        setContentView(Ui.scroll(this, c));
+        scrollView = Ui.scroll(this, c);
+        setContentView(scrollView);
         Ui.polishTree(c);
         Ui.enterAnim(c);
     }
@@ -138,70 +162,666 @@ public class AgentActivity extends Activity {
         }
     }
 
-    // ---------------- Roki ----------------
-    private void showRoki() {
-        LinearLayout c = base("Comment report + DM guide");
-        LinearLayout card = Ui.card(this, Agents.COLORS[agent]);
-        card.addView(Ui.text(this, "💬 Comment গুলো দিন Boss", 18, Ui.TEXT, true));
-        card.addView(Ui.text(this,
-                "Instagram post-এর comment গুলো copy করে এখানে paste করুন "
-                        + "(এক লাইনে একটা comment)। অথবা Instagram থেকে "
-                        + "share করে এই app-এ পাঠান। আমি গুনব, বারবার আসা "
-                        + "প্রশ্ন বের করব।",
-                14, Ui.MUTED, false));
-        EditText comments = Ui.field(this, "comment গুলো এখানে paste করুন...", true);
-        comments.setMinLines(6);
-        if (prefill != null) comments.setText(prefill);
-        card.addView(comments, Ui.lp(this, ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 12));
-        TextView result = Ui.text(this, "", 15, Ui.TEXT, false);
-        Button analyze = agentBtn("🔍 Report বানাও");
-        analyze.setOnClickListener(v -> {
-            String raw = comments.getText().toString().trim();
-            if (raw.isEmpty()) {
-                Toast.makeText(this, "আগে comment দিন Boss।",
-                        Toast.LENGTH_SHORT).show();
+    // ---------------- Roki / Bablu (social) ----------------
+    private String platformName() {
+        return agent == Agents.ROKI ? "Instagram" : "Facebook";
+    }
+
+    private String platformPkg() {
+        return agent == Agents.ROKI
+                ? "com.instagram.android" : "com.facebook.katana";
+    }
+
+    private String platformWeb() {
+        return agent == Agents.ROKI
+                ? "https://www.instagram.com" : "https://www.facebook.com";
+    }
+
+    private boolean appInstalled(String pkg) {
+        try {
+            getPackageManager().getPackageInfo(pkg, 0);
+            return true;
+        } catch (Exception e) {
+            return getPackageManager().getLaunchIntentForPackage(pkg) != null;
+        }
+    }
+
+    private void toast(String s) {
+        Toast.makeText(this, s, Toast.LENGTH_LONG).show();
+    }
+
+    private LinearLayout.LayoutParams mp(int topDp) {
+        return Ui.lp(this, ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, topDp);
+    }
+
+    private void showSocial() {
+        boolean roki = agent == Agents.ROKI;
+        LinearLayout c = base(roki
+                ? "Instagram upload + comment + report"
+                : "Facebook upload + comment + views report");
+
+        // 1) Connect card
+        LinearLayout connect = Ui.card(this, Agents.COLORS[agent]);
+        connect.addView(Ui.text(this, "🔗 " + platformName() + " connect করা",
+                18, Ui.TEXT, true));
+        connect.addView(Ui.text(this,
+                "Boss, এখানে কোনো password লাগবে না। " + platformName()
+                        + " app-এ নিজের account-এ login থাকলেই হবে। "
+                        + "App-control চালু থাকলে " + Agents.NAMES[agent]
+                        + " ওই app-এর screen-এ দেখা comment পড়তে পারবে, "
+                        + "আর আপনি Approve করা উত্তরটাই লিখে পাঠাতে পারবে। "
+                        + "Approve ছাড়া কিছুই পাঠাবে না।",
+                14, Ui.MUTED, false), mp(8));
+        connectStatus = Ui.text(this, "", 15, Ui.TEXT, false);
+        connect.addView(connectStatus, mp(12));
+        Button open = agentBtn(platformName() + " খোলো");
+        open.setOnClickListener(v -> openApp(platformPkg(), platformWeb()));
+        connect.addView(open, mp(12));
+        connect.addView(Ui.text(this,
+                "App-control চালু করতে: Settings > Accessibility > "
+                        + "Installed apps > Md AI Office > On",
+                14, Ui.MUTED, false), mp(12));
+        Button a11y = Ui.ghost(this, "♿ App-control চালু করো");
+        a11y.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+            } catch (Exception e) {
+                toast("Settings খোলা গেল না Boss।");
+            }
+        });
+        connect.addView(a11y, mp(8));
+        Button overlay = Ui.ghost(this, "💬 ভাসমান comment বোতাম (overlay permission)");
+        overlay.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (Exception e) {
+                try {
+                    startActivity(new Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION));
+                } catch (Exception ignored) {
+                    toast("Overlay settings খোলা গেল না Boss।");
+                }
+            }
+        });
+        connect.addView(overlay, mp(8));
+        Button micPerm = Ui.ghost(this, "🎙 Mic permission দাও");
+        micPerm.setOnClickListener(v -> {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                    == PackageManager.PERMISSION_GRANTED) {
+                toast("Mic permission আগেই দেওয়া আছে Boss ✅");
+            } else {
+                requestPermissions(
+                        new String[]{Manifest.permission.RECORD_AUDIO}, 21);
+            }
+        });
+        connect.addView(micPerm, mp(8));
+        c.addView(connect);
+        Ui.space(c, this, 14);
+
+        // Pending upload confirmation (filled by refreshPending)
+        pendingBox = Ui.column(this);
+        c.addView(pendingBox);
+
+        // 2) Upload card
+        LinearLayout upload = Ui.card(this, Agents.COLORS[agent]);
+        uploadCardView = upload;
+        upload.addView(Ui.text(this, "📤 Video upload করা", 18, Ui.TEXT, true));
+        upload.addView(Ui.text(this,
+                "Video বেছে নিন, caption লিখুন, তারপর পাঠান। শেষের "
+                        + "Share/Post চাপটা " + platformName()
+                        + " app-এ আপনাকেই দিতে হবে Boss — ওটা হয়ে গেলে "
+                        + "এখানে এসে \"হয়ে গেছে\" চাপুন, তখনই আমি upload "
+                        + "হয়েছে বলে হিসাব রাখব।",
+                14, Ui.MUTED, false), mp(8));
+        Button pickVideo = agentBtn("🎬 Video বেছে নিন");
+        pickVideo.setOnClickListener(v -> pickDocument("video/*", 41));
+        upload.addView(pickVideo, mp(12));
+        uploadStatus = Ui.text(this, "এখনো video নেওয়া হয় নাই Boss।",
+                14, Ui.MUTED, false);
+        upload.addView(uploadStatus, mp(8));
+
+        topicInput = Ui.field(this, "Video-র বিষয় (topic) — caption-এর জন্য", false);
+        LinearLayout topicRow = Ui.row(this);
+        topicRow.addView(topicInput, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button topicMic = Ui.ghost(this, "🎙");
+        topicMic.setOnClickListener(v -> dictate(topicInput));
+        LinearLayout.LayoutParams tmp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        tmp.setMargins(Ui.dp(this, 8), 0, 0, 0);
+        topicRow.addView(topicMic, tmp);
+        upload.addView(topicRow, mp(12));
+
+        captionInput = Ui.field(this, "Caption লিখুন অথবা 🎙 দিয়ে বলুন...", true);
+        captionInput.setMinLines(3);
+        upload.addView(captionInput, mp(12));
+        LinearLayout captionBtns = Ui.row(this);
+        Button captionMic = Ui.ghost(this, "🎙 Caption বলুন");
+        captionMic.setOnClickListener(v -> dictate(captionInput));
+        captionBtns.addView(captionMic, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button aiCaption = Ui.ghost(this, "✨ AI caption লেখো");
+        aiCaption.setOnClickListener(v -> makeAiCaption(aiCaption));
+        LinearLayout.LayoutParams acp = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        acp.setMargins(Ui.dp(this, 8), 0, 0, 0);
+        captionBtns.addView(aiCaption, acp);
+        upload.addView(captionBtns, mp(8));
+
+        Button pickCover = Ui.ghost(this, "🖼 Cover ছবি বেছে নিন (ইচ্ছা হলে)");
+        pickCover.setOnClickListener(v -> pickDocument("image/*", 42));
+        upload.addView(pickCover, mp(12));
+        coverStatus = Ui.text(this,
+                "Cover নিলেও " + platformName()
+                        + " share থেকে cover নাও নিতে পারে Boss — "
+                        + "ওই app-এ cover বেছে নেওয়াই নিশ্চিত উপায়।",
+                13, Ui.MUTED, false);
+        upload.addView(coverStatus, mp(8));
+
+        Button send = Ui.button(this, "📤 " + platformName() + "-এ পাঠাও",
+                0xFF14532D, Ui.GREEN);
+        send.setOnClickListener(v -> sendUpload());
+        upload.addView(send, mp(14));
+        c.addView(upload);
+        Ui.space(c, this, 14);
+
+        // 3) Comments card
+        LinearLayout commentsCard = Ui.card(this, Agents.COLORS[agent]);
+        commentsCard.addView(Ui.text(this, "💬 মানুষের comment পড়া ও উত্তর",
+                18, Ui.TEXT, true));
+        commentsCard.addView(Ui.text(this,
+                platformName() + "-এ post-এর comment গুলো খুলুন, তারপর "
+                        + "ভাসমান 💬 বোতামে চাপ দিন অথবা notification-এ "
+                        + "\"comment পড়ো\" চাপুন। তারপর এখানে ফিরে এসে "
+                        + "\"পড়া comment দেখাও\" চাপুন Boss।",
+                14, Ui.MUTED, false), mp(8));
+        Button reload = agentBtn("🔄 পড়া comment দেখাও");
+        reload.setOnClickListener(v -> {
+            List<Social.Comment> inbox = Store.commentInbox(this, agent);
+            if (inbox.isEmpty()) {
+                toast("এখনো কোনো comment পড়া হয় নাই Boss। "
+                        + platformName() + "-এ comment খুলে 💬 চাপুন, "
+                        + "অথবা নিচে paste করুন।");
                 return;
             }
-            List<String> lines = new ArrayList<>();
-            for (String line : raw.split("\\n")) {
-                if (!line.trim().isEmpty()) lines.add(line.trim());
+            renderComments(inbox, true);
+            speak("Boss, " + inbox.size() + "টা comment পড়েছি।");
+        });
+        commentsCard.addView(reload, mp(12));
+
+        pasteField = Ui.field(this,
+                "অথবা comment গুলো এখানে paste করুন (এক লাইনে একটা)...", true);
+        pasteField.setMinLines(4);
+        if (roki && prefill != null && !"upload".equals(prefill.trim())) {
+            pasteField.setText(prefill);
+        }
+        commentsCard.addView(pasteField, mp(12));
+        Button fromPaste = Ui.ghost(this, "📋 Paste থেকে পড়ো");
+        fromPaste.setOnClickListener(v -> {
+            List<Social.Comment> parsed =
+                    Social.parsePasted(pasteField.getText().toString());
+            if (parsed.isEmpty()) {
+                toast("আগে comment paste করুন Boss।");
+                return;
             }
-            long count = lines.size();
-            // If pasted text is a stats blob with a big number, prefer it.
-            if (lines.size() <= 2) {
-                long n = Agents.extractNumber(raw);
-                if (n > count) count = n;
+            renderComments(parsed, true);
+            speak("Boss, " + parsed.size() + "টা comment পড়েছি।");
+        });
+        commentsCard.addView(fromPaste, mp(8));
+
+        repeatedText = Ui.text(this, "", 15, Ui.TEXT, false);
+        commentsCard.addView(repeatedText, mp(12));
+        Button idea = Ui.ghost(this, "💡 বারবার আসা প্রশ্নটা video idea রাখো");
+        idea.setOnClickListener(v -> {
+            if (currentRepeated == null || currentRepeated.isEmpty()) {
+                toast("বারবার আসা প্রশ্ন এখনো পাই নাই Boss।");
+                return;
             }
-            List<Agents.Repeated> repeated = Agents.repeatedQuestions(lines);
-            String topQ = repeated.isEmpty() ? "" : repeated.get(0).sample;
-            int topC = repeated.isEmpty() ? 0 : repeated.get(0).count;
-            Store.saveRoki(this, count, topQ, topC);
-            StringBuilder sb = new StringBuilder();
-            sb.append("Boss, মোট ").append(count).append("টা comment।");
-            if (!repeated.isEmpty()) {
-                sb.append("\n\n❓ বারবার আসা প্রশ্ন:");
+            Store.saveIdea(this, currentRepeated);
+            Store.logDay(this, agent, "idea", currentRepeated, 1);
+            toast("Video idea রেখে দিলাম Boss 💡");
+            speak("Boss, ওই প্রশ্নটা video idea হিসেবে রেখে দিলাম।");
+            refreshReport();
+        });
+        commentsCard.addView(idea, mp(8));
+
+        commentListBox = Ui.column(this);
+        commentsCard.addView(commentListBox, mp(12));
+
+        queueText = Ui.text(this, "", 15, Ui.TEXT, true);
+        commentsCard.addView(queueText, mp(12));
+        Button stop = Ui.button(this, "⏹ সব reply থামাও", 0xFF7F1D1D, Ui.RED);
+        stop.setOnClickListener(v -> {
+            Store.clearReplyQueue(this);
+            updateQueueText();
+            toast("সব reply থামিয়ে দিলাম Boss ⏹");
+            speak("ঠিক আছে Boss, সব reply থামিয়ে দিলাম।");
+        });
+        commentsCard.addView(stop, mp(8));
+        commentsCard.addView(Ui.text(this,
+                "নিয়ম Boss: একবারে সর্বোচ্চ ১০টা উত্তর, একটা একটা করে "
+                        + "যাবে, প্রতিটায় আপনার Approve লাগবে। Spam হবে না।",
+                13, Ui.MUTED, false), mp(8));
+        c.addView(commentsCard);
+        Ui.space(c, this, 14);
+
+        // 4) Views (Bablu) / DM guide (Roki)
+        if (roki) {
+            c.addView(dmGuideCard());
+        } else {
+            c.addView(viewsCard());
+        }
+        Ui.space(c, this, 14);
+
+        // Today mini-report
+        LinearLayout report = Ui.card(this, Agents.COLORS[agent]);
+        report.addView(Ui.text(this, "🌙 আজকের হিসাব", 18, Ui.TEXT, true));
+        reportText = Ui.text(this, "", 15, Ui.TEXT, false);
+        report.addView(reportText, mp(10));
+        Button speakReport = agentBtn("🔊 দিনের শেষের report শোনাও");
+        speakReport.setOnClickListener(v -> {
+            refreshReport();
+            speak(Social.reportScript(agent, Store.dayStats(this, agent)));
+        });
+        report.addView(speakReport, mp(12));
+        c.addView(report);
+
+        setContent(c);
+        refreshConnect();
+        refreshPending();
+        updateQueueText();
+        refreshReport();
+        List<Social.Comment> inbox = Store.commentInbox(this, agent);
+        if (!inbox.isEmpty()) renderComments(inbox, false);
+
+        if (prefill != null && "upload".equals(prefill.trim())) {
+            toast("Boss, upload-এর video-টা বেছে নিন 🎬");
+            speak("Boss, upload করার video-টা বেছে নিন।");
+            upload.post(() -> {
+                if (scrollView != null) {
+                    scrollView.smoothScrollTo(0, upload.getTop());
+                }
+                pickVideo.requestFocus();
+            });
+        }
+    }
+
+    private void pickDocument(String type, int req) {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.setType(type);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        try {
+            startActivityForResult(i, req);
+        } catch (Exception e) {
+            toast("File বেছে নেওয়ার screen খোলা গেল না Boss।");
+        }
+    }
+
+    private void refreshConnect() {
+        if (connectStatus == null) return;
+        boolean installed = appInstalled(platformPkg());
+        boolean control = false;
+        try { control = CommentService.isEnabled(this); }
+        catch (Exception ignored) {}
+        boolean mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED;
+        boolean overlay = false;
+        try { overlay = Settings.canDrawOverlays(this); }
+        catch (Exception ignored) {}
+        connectStatus.setText(
+                (installed ? "✅ " : "❌ ") + platformName() + " app: "
+                        + (installed ? "আছে" : "নাই — আগে install করুন Boss")
+                        + "\n" + (control ? "✅ " : "❌ ")
+                        + "App-control (Accessibility): "
+                        + (control ? "চালু" : "বন্ধ — চালু না করলে comment "
+                                + "পড়া/উত্তর পাঠানো যাবে না")
+                        + "\n" + (overlay ? "✅ " : "⚪ ")
+                        + "ভাসমান 💬 বোতাম: "
+                        + (overlay ? "চালু" : "বন্ধ (ইচ্ছা হলে চালু করুন)")
+                        + "\n" + (mic ? "✅ " : "❌ ") + "Mic permission: "
+                        + (mic ? "দেওয়া আছে" : "দেওয়া নাই"));
+    }
+
+    private void refreshPending() {
+        if (pendingBox == null) return;
+        pendingBox.removeAllViews();
+        int pendingAgent = Store.pendingUploadAgent(this);
+        if (pendingAgent < 0) return;
+        if (pendingAgent != agent) {
+            if (pendingAgent < Agents.NAMES.length) {
+                LinearLayout note = Ui.card(this, Ui.BORDER);
+                note.addView(Ui.text(this,
+                        "⏳ " + Agents.NAMES[pendingAgent]
+                                + "-এর একটা upload বাকি আছে Boss — "
+                                + "ওর screen-এ গিয়ে নিশ্চিত করুন।",
+                        14, Ui.MUTED, false));
+                pendingBox.addView(note);
+                Ui.space(pendingBox, this, 14);
+                Ui.polishTree(pendingBox);
+            }
+            return;
+        }
+        String caption = Store.pendingUploadCaption(this);
+        LinearLayout card = Ui.card(this, Ui.GREEN);
+        card.addView(Ui.text(this, "⏳ Upload-টা হয়ে গেছে Boss?",
+                18, Ui.TEXT, true));
+        card.addView(Ui.text(this,
+                platformName() + "-এ Share/Post চাপ দিয়ে থাকলে "
+                        + "\"হয়ে গেছে\" চাপুন। না হয়ে থাকলে \"হয় নাই\" চাপুন — "
+                        + "আমি নিজে থেকে upload হয়েছে বলব না।"
+                        + (caption == null || caption.trim().isEmpty() ? ""
+                                : "\n\nCaption ছিল: " + caption.trim()),
+                14, Ui.MUTED, false), mp(8));
+        LinearLayout row = Ui.row(this);
+        Button done = Ui.button(this, "হয়ে গেছে ✅", 0xFF14532D, Ui.GREEN);
+        done.setOnClickListener(v -> {
+            Store.logDay(this, agent, "upload_done",
+                    caption == null ? "" : caption, 1);
+            Store.addHistory(this, "upload", agent,
+                    platformName() + " upload", "",
+                    caption == null ? "" : caption);
+            Store.clearPendingUpload(this);
+            refreshPending();
+            refreshReport();
+            toast("Upload হিসাব রাখলাম Boss ✅");
+            speak("বাহ Boss, " + platformName()
+                    + "-এ upload হয়ে গেছে, হিসাব রাখলাম!");
+        });
+        row.addView(done, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button notDone = Ui.ghost(this, "হয় নাই");
+        notDone.setOnClickListener(v -> {
+            Store.clearPendingUpload(this);
+            refreshPending();
+            refreshReport();
+            toast("ঠিক আছে Boss, আবার চেষ্টা করা যাবে।");
+            speak("ঠিক আছে Boss, upload-টা হয় নাই বলে রাখলাম। "
+                    + "আবার পাঠাতে চাইলে বলুন।");
+        });
+        LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        np.setMargins(Ui.dp(this, 8), 0, 0, 0);
+        row.addView(notDone, np);
+        card.addView(row, mp(12));
+        pendingBox.addView(card);
+        Ui.space(pendingBox, this, 14);
+        Ui.polishTree(pendingBox);
+    }
+
+    private void makeAiCaption(Button btn) {
+        String topic = topicInput.getText().toString().trim();
+        btn.setEnabled(false);
+        btn.setText("✨ লিখছি Boss...");
+        Gemini.text(this, Social.captionPrompt(topic, agent), text ->
+                main.post(() -> {
+                    btn.setEnabled(true);
+                    btn.setText("✨ AI caption লেখো");
+                    if (text != null && !text.trim().isEmpty()) {
+                        captionInput.setText(
+                                Social.ensureHashtags(text.trim(), agent));
+                        toast("AI caption ready Boss ✨ দেখে নিন।");
+                    } else {
+                        captionInput.setText(
+                                Social.captionTemplate(topic, agent));
+                        toast("Gemini পেলাম না Boss, তৈরি caption দিলাম। "
+                                + "Settings-এ Gemini key দিলে AI লিখবে।");
+                    }
+                }));
+    }
+
+    private void sendUpload() {
+        if (uploadVideoUri == null) {
+            toast("আগে video বেছে নিন Boss 🎬");
+            return;
+        }
+        String caption = captionInput.getText().toString().trim();
+        if (caption.isEmpty()) {
+            caption = Social.captionTemplate(
+                    topicInput.getText().toString().trim(), agent);
+            captionInput.setText(caption);
+        } else {
+            caption = Social.ensureHashtags(caption, agent);
+            captionInput.setText(caption);
+        }
+        Intent i = new Intent(Intent.ACTION_SEND);
+        String type = null;
+        try { type = getContentResolver().getType(uploadVideoUri); }
+        catch (Exception ignored) {}
+        i.setType(type != null && type.startsWith("video/")
+                ? type : "video/*");
+        i.putExtra(Intent.EXTRA_STREAM, uploadVideoUri);
+        i.putExtra(Intent.EXTRA_TEXT, caption);
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            i.setClipData(ClipData.newUri(getContentResolver(),
+                    "video", uploadVideoUri));
+        } catch (Exception ignored) {}
+        boolean started = false;
+        if (appInstalled(platformPkg())) {
+            i.setPackage(platformPkg());
+            try {
+                startActivity(i);
+                started = true;
+            } catch (Exception e) {
+                i.setPackage(null);
+            }
+        }
+        if (!started) {
+            try {
+                startActivity(Intent.createChooser(i,
+                        platformName() + "-এ video পাঠাও"));
+                started = true;
+            } catch (Exception e) {
+                toast(platformName() + " খোলা গেল না Boss।");
+                return;
+            }
+        }
+        Store.savePendingUpload(this, agent, caption,
+                uploadVideoUri.toString());
+        Store.logDay(this, agent, "upload_started", caption, 1);
+        refreshPending();
+        refreshReport();
+        toast(platformName() + "-এ শেষের Share/Post চাপটা দিন Boss। "
+                + "হয়ে গেলে এখানে ফিরে \"হয়ে গেছে\" চাপুন।");
+        speak("Boss, video " + platformName()
+                + "-এ পাঠিয়ে দিলাম। শেষের Share চাপটা আপনিই দিন।");
+    }
+
+    private void renderComments(List<Social.Comment> comments, boolean logIt) {
+        Store.saveCommentInbox(this, agent, comments);
+        if (logIt) {
+            Store.logDay(this, agent, "comments_read", platformName(),
+                    comments.size());
+        }
+        List<String> texts = new ArrayList<>();
+        for (Social.Comment cm : comments) texts.add(cm.text);
+        List<Agents.Repeated> repeated = Agents.repeatedQuestions(texts);
+        String topQ = repeated.isEmpty() ? "" : repeated.get(0).sample;
+        int topC = repeated.isEmpty() ? 0 : repeated.get(0).count;
+        currentRepeated = topQ;
+        if (agent == Agents.ROKI) {
+            Store.saveRoki(this, comments.size(), topQ, topC);
+        } else {
+            Store.saveBabluComments(this, comments.size(), topQ, topC);
+        }
+        if (repeatedText != null) {
+            if (comments.isEmpty()) {
+                repeatedText.setText("কোনো comment পাই নাই Boss।");
+            } else if (repeated.isEmpty()) {
+                repeatedText.setText("মোট " + comments.size()
+                        + "টা comment পড়লাম Boss। "
+                        + "বারবার আসা প্রশ্ন পাই নাই।");
+            } else {
+                StringBuilder sb = new StringBuilder();
+                sb.append("মোট ").append(comments.size())
+                        .append("টা comment পড়লাম Boss।\n\n❓ বারবার আসা প্রশ্ন:");
                 for (Agents.Repeated r : repeated) {
                     sb.append("\n• \"").append(r.sample)
                             .append("\" — ").append(r.count).append(" বার");
                 }
                 sb.append("\n\nওটা নিয়ে video বানালে সবাই উত্তর পেয়ে যাবে Boss।");
-            } else {
-                sb.append("\nবারবার আসা প্রশ্ন পাই নাই Boss।");
+                repeatedText.setText(sb.toString());
             }
-            result.setText(sb.toString());
-            Store.addHistory(this, "report", agent,
-                    "Instagram comment report", "", count + " comments");
-            speak("Boss, মোট " + count + "টা comment এসেছে।"
-                    + (topQ.isEmpty() ? "" : " অনেকেই জানতে চায়: " + topQ));
-        });
-        card.addView(analyze, Ui.lp(this, ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 12));
-        card.addView(result, Ui.lp(this, ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 12));
-        c.addView(card);
-        Ui.space(c, this, 14);
+        }
+        if (commentListBox == null) return;
+        commentListBox.removeAllViews();
+        for (Social.Comment cm : comments) {
+            commentListBox.addView(commentCard(cm));
+            Ui.space(commentListBox, this, 12);
+        }
+        Ui.polishTree(commentListBox);
+        refreshReport();
+    }
 
+    private LinearLayout commentCard(Social.Comment cm) {
+        LinearLayout card = Ui.card(this, Ui.BORDER);
+        card.addView(Ui.text(this,
+                cm.author == null || cm.author.isEmpty()
+                        ? "👤 নাম জানা নাই" : "👤 " + cm.author,
+                15, Agents.COLORS[agent], true));
+        card.addView(Ui.text(this, cm.displayText(), 16, Ui.TEXT, false),
+                mp(6));
+        if (cm.abusive) {
+            card.addView(Ui.text(this,
+                    "⚠ খারাপ কথা — শান্ত উত্তর সাজানো আছে। "
+                            + "চাইলে Skip-ও করতে পারেন Boss।",
+                    13, 0xFFFCA5A5, true), mp(8));
+        }
+        if (cm.personal) {
+            card.addView(Ui.text(this, "🔒 নম্বর/link লুকানো হয়েছে",
+                    13, Ui.MUTED, true), mp(8));
+        }
+        EditText reply = Ui.field(this, "উত্তরটা এখানে বদলাতে পারেন...", true);
+        reply.setMinLines(2);
+        reply.setText(Social.draftReply(cm, agent));
+        card.addView(reply, mp(10));
+        TextView status = Ui.text(this, "", 14, Ui.GREEN, true);
+        LinearLayout row1 = Ui.row(this);
+        Button ai = Ui.ghost(this, "✨ AI উত্তর");
+        ai.setOnClickListener(v -> {
+            ai.setEnabled(false);
+            ai.setText("✨ লিখছি...");
+            Gemini.text(this, Social.replyPrompt(cm, agent), text ->
+                    main.post(() -> {
+                        ai.setEnabled(true);
+                        ai.setText("✨ AI উত্তর");
+                        String clean = Social.sanitizeReply(text);
+                        if (!clean.isEmpty() && Social.replySafe(clean)) {
+                            reply.setText(clean);
+                            toast("AI উত্তর ready Boss ✨");
+                        } else {
+                            toast("Gemini পেলাম না Boss, সাজানো উত্তরটাই রাখলাম।");
+                        }
+                    }));
+        });
+        row1.addView(ai, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button skip = Ui.ghost(this, "Skip");
+        row1.addView(skip, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        card.addView(row1, mp(8));
+        Button approve = Ui.button(this, "✅ Approve — পাঠাও",
+                0xFF14532D, Ui.GREEN);
+        approve.setOnClickListener(v -> {
+            String text = reply.getText().toString().trim();
+            if (!Social.replySafe(text)) {
+                toast("এই উত্তরটা পাঠানো যাবে না Boss — link, নম্বর "
+                        + "বা খারাপ কথা আছে। বদলে দিন।");
+                return;
+            }
+            boolean control = false;
+            try { control = CommentService.isEnabled(this); }
+            catch (Exception ignored) {}
+            if (control) {
+                if (Store.replyQueueSize(this) >= Social.MAX_REPLY_BATCH) {
+                    toast("Boss, একবারে সর্বোচ্চ ১০টা উত্তর। "
+                            + "আগেরগুলো যাক, তারপর আবার Approve করুন।");
+                    return;
+                }
+                Store.queueApprovedReply(this, agent, text);
+                approve.setEnabled(false);
+                skip.setEnabled(false);
+                ai.setEnabled(false);
+                reply.setEnabled(false);
+                status.setText("✅ Approve হয়েছে। " + platformName()
+                        + "-এর comment screen খুলুন Boss — "
+                        + Agents.NAMES[agent]
+                        + " উত্তরটা লিখে পাঠিয়ে দেবে।");
+                updateQueueText();
+                toast("Approve হয়েছে Boss ✅ " + platformName()
+                        + "-এর comment screen খুলুন।");
+            } else {
+                ClipboardManager cmgr = (ClipboardManager)
+                        getSystemService(CLIPBOARD_SERVICE);
+                if (cmgr != null) {
+                    cmgr.setPrimaryClip(
+                            ClipData.newPlainText("reply", text));
+                }
+                approve.setEnabled(false);
+                status.setText("📋 App-control বন্ধ, তাই উত্তরটা copy "
+                        + "করে দিলাম। " + platformName()
+                        + "-এ paste করে পাঠান Boss।");
+                toast("উত্তর copy হয়েছে Boss, " + platformName()
+                        + "-এ paste করুন।");
+                openApp(platformPkg(), platformWeb());
+            }
+        });
+        skip.setOnClickListener(v -> {
+            approve.setEnabled(false);
+            skip.setEnabled(false);
+            ai.setEnabled(false);
+            reply.setEnabled(false);
+            status.setText("⏭ Skip করা হয়েছে Boss।");
+            status.setTextColor(Ui.MUTED);
+        });
+        card.addView(approve, mp(8));
+        card.addView(status, mp(8));
+        return card;
+    }
+
+    private void updateQueueText() {
+        if (queueText == null) return;
+        int n = Store.replyQueueSize(this);
+        queueText.setText(n == 0
+                ? "পাঠানোর অপেক্ষায় কোনো উত্তর নাই Boss।"
+                : "⏳ পাঠানোর অপেক্ষায় " + n + "টা Approve করা উত্তর। "
+                        + platformName() + "-এর comment screen খুললেই "
+                        + "একটা একটা করে যাবে।");
+    }
+
+    private void refreshReport() {
+        if (reportText == null) return;
+        Social.DayStats s = Store.dayStats(this, agent);
+        StringBuilder sb = new StringBuilder();
+        sb.append("📤 Upload হয়েছে: ").append(s.uploadsDone)
+                .append("টা (শুরু হয়েছিল ").append(s.uploadsStarted)
+                .append("টা)\n");
+        sb.append("💬 Comment পড়েছি: ").append(s.commentsRead).append("টা\n");
+        sb.append("✉️ উত্তর পাঠানো হয়েছে: ").append(s.repliesSent)
+                .append("টা");
+        if (agent == Agents.BABLU && s.views >= 0) {
+            sb.append("\n👁 Views: ").append(s.views);
+            if (s.viewsPrev > 0) sb.append(" (আগে ").append(s.viewsPrev)
+                    .append(")");
+            if (s.viewsDown()) sb.append(" — কমেছে ⚠");
+        }
+        if (s.repeated != null && !s.repeated.isEmpty()) {
+            sb.append("\n❓ বারবার আসা প্রশ্ন: \"").append(s.repeated)
+                    .append("\"");
+            if (s.repeatedCount > 0) sb.append(" — ")
+                    .append(s.repeatedCount).append(" বার");
+        }
+        sb.append("\n\nদিনের শেষের meeting-এ পুরো report দেব Boss।");
+        reportText.setText(sb.toString());
+    }
+
+    private LinearLayout dmGuideCard() {
         LinearLayout dm = Ui.card(this, Agents.COLORS[agent]);
         dm.addView(Ui.text(this, "✉️ DM Guide", 18, Ui.TEXT, true));
         dm.addView(Ui.text(this,
@@ -209,11 +829,10 @@ public class AgentActivity extends Activity {
                         + "লেখাটা copy হয়ে Instagram খুলবে — নিজে নিজে "
                         + "DM পাঠাব না Boss, তাহলে account-এ spam ধরা খেতে পারে। "
                         + "আসল auto-DM-এর জন্য Meta-র approved tool লাগে।",
-                14, Ui.MUTED, false));
+                14, Ui.MUTED, false), mp(8));
         EditText guide = Ui.field(this, "DM-এ যা পাঠাবেন...", true);
         guide.setText(Store.guide(this));
-        dm.addView(guide, Ui.lp(this, ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 12));
+        dm.addView(guide, mp(12));
         Button approve = Ui.button(this, "✅ Approve — Instagram খোলো",
                 0xFF14532D, Ui.GREEN);
         approve.setOnClickListener(v -> {
@@ -227,82 +846,65 @@ public class AgentActivity extends Activity {
                         Store.saveGuide(this, g);
                         ClipboardManager cm = (ClipboardManager)
                                 getSystemService(CLIPBOARD_SERVICE);
-                        cm.setPrimaryClip(ClipData.newPlainText("guide", g));
+                        if (cm != null) {
+                            cm.setPrimaryClip(
+                                    ClipData.newPlainText("guide", g));
+                        }
                         Store.addHistory(this, "report", agent,
                                 "DM guide approve করা", "", "");
-                        Toast.makeText(this, "Copy হয়ে গেছে Boss, Instagram-এ paste করুন।",
-                                Toast.LENGTH_LONG).show();
-                        openApp("com.instagram.android", "https://www.instagram.com");
+                        toast("Copy হয়ে গেছে Boss, Instagram-এ paste করুন।");
+                        openApp("com.instagram.android",
+                                "https://www.instagram.com");
                     })
                     .setNegativeButton("না", null).show();
         });
-        dm.addView(approve, Ui.lp(this, ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 12));
-        c.addView(dm);
-        setContent(c);
+        dm.addView(approve, mp(12));
+        return dm;
     }
 
-    // ---------------- Bablu ----------------
-    private void showBablu() {
-        LinearLayout c = base("Facebook views report");
+    private LinearLayout viewsCard() {
         LinearLayout card = Ui.card(this, Agents.COLORS[agent]);
-        card.addView(Ui.text(this, "👁 Facebook views কত Boss?", 18, Ui.TEXT, true));
+        card.addView(Ui.text(this, "👁 Facebook views কত Boss?",
+                18, Ui.TEXT, true));
         card.addView(Ui.text(this,
                 "Views-এর সংখ্যাটা লিখুন, অথবা Facebook থেকে share/copy "
                         + "করা লেখা paste করুন। আগের হিসাবের সঙ্গে তুলনা করে "
                         + "বলব কমলো নাকি বাড়লো।",
-                14, Ui.MUTED, false));
+                14, Ui.MUTED, false), mp(8));
         long cur = Store.babluViews(this), prev = Store.babluPrevViews(this);
         if (cur >= 0) {
             card.addView(Ui.text(this, "এখনকার হিসাব: " + cur
                             + (prev > 0 ? "  •  আগের: " + prev : ""),
-                    16, Ui.TEXT, true), Ui.lp(this,
-                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, 10));
+                    16, Ui.TEXT, true), mp(10));
         }
         EditText input = Ui.field(this, "যেমন: 12500 অথবা 12.5K views", false);
-        if (prefill != null) input.setText(prefill);
-        card.addView(input, Ui.lp(this, ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 12));
+        if (prefill != null && !"upload".equals(prefill.trim())) {
+            input.setText(prefill);
+        }
+        card.addView(input, mp(12));
         TextView result = Ui.text(this, "", 16, Ui.TEXT, false);
         Button analyze = agentBtn("📊 Report দাও");
         analyze.setOnClickListener(v -> {
             long n = Agents.extractNumber(input.getText().toString());
             if (n < 0) {
-                Toast.makeText(this, "সংখ্যাটা বুঝলাম না Boss, আবার লিখুন।",
-                        Toast.LENGTH_SHORT).show();
+                toast("সংখ্যাটা বুঝলাম না Boss, আবার লিখুন।");
                 return;
             }
             long previous = Store.saveBabluViews(this, n);
             Agents.ViewsReport vr = new Agents.ViewsReport(n, previous);
             result.setText((vr.down ? "⚠ Views Down!\n" : "✅ ")
                     + vr.spokenBn()
-                    + (vr.down ? "\nBoss, post করার সময়টা বদলে দেখতে পারেন।" : ""));
+                    + (vr.down
+                            ? "\nBoss, post করার সময়টা বদলে দেখতে পারেন।" : ""));
             result.setTextColor(vr.down ? 0xFFFCA5A5 : Ui.TEXT);
             Store.addHistory(this, "report", agent, "Facebook views report",
                     "", n + " views" + (vr.down ? " (কমেছে)" : ""));
+            refreshReport();
             speak(vr.spokenBn());
         });
-        card.addView(analyze, Ui.lp(this, ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 12));
-        card.addView(result, Ui.lp(this, ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 12));
-        c.addView(card);
-        Ui.space(c, this, 14);
-        LinearLayout note = Ui.card(this, Ui.BORDER);
-        note.addView(Ui.text(this, "সৎ কথা Boss", 16, Ui.TEXT, true));
-        note.addView(Ui.text(this,
-                "Facebook account নিজে নিজে পড়তে হলে Facebook-এর connect "
-                        + "অনুমতি লাগে, সেটা এখনো করা হয় নাই। তাই আপাতত "
-                        + "views-এর সংখ্যা দিলে বা share করলেই আমি report দেব।",
-                14, Ui.MUTED, false));
-        Button open = agentBtn("Facebook খোলো");
-        open.setOnClickListener(v ->
-                openApp("com.facebook.katana", "https://www.facebook.com"));
-        note.addView(open, Ui.lp(this, ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 12));
-        c.addView(note);
-        setContent(c);
+        card.addView(analyze, mp(12));
+        card.addView(result, mp(12));
+        return card;
     }
 
     // ---------------- Tuktuk ----------------
@@ -662,6 +1264,30 @@ public class AgentActivity extends Activity {
                     + (dur / 1000) + " সেকেন্ড। এখন trim/caption দিয়ে "
                     + "\"Reel বানাও\" চাপুন।");
             speak("Boss, video পেয়েছি। " + (dur / 1000) + " সেকেন্ডের।");
+        }
+        if ((req == 41 || req == 42) && result == RESULT_OK && data != null
+                && data.getData() != null) {
+            Uri uri = data.getData();
+            try {
+                getContentResolver().takePersistableUriPermission(uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (Exception ignored) {}
+            if (req == 41) {
+                uploadVideoUri = uri;
+                if (uploadStatus != null) {
+                    uploadStatus.setText("🎬 Video বেছে নেওয়া হয়েছে Boss ✅ "
+                            + "এবার caption লিখে পাঠান।");
+                }
+                speak("Boss, upload-এর video পেয়েছি।");
+            } else {
+                coverUri = uri;
+                if (coverStatus != null) {
+                    coverStatus.setText("🖼 Cover ছবি বেছে নেওয়া হয়েছে Boss। "
+                            + "তবে " + platformName()
+                            + " share থেকে cover নাও নিতে পারে — "
+                            + "ওই app-এ cover বেছে নেওয়াই নিশ্চিত উপায়।");
+                }
+            }
         }
     }
 }
