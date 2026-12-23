@@ -48,6 +48,7 @@ public class MainActivity extends Activity {
         super.onResume();
         if (screen == 0) showHome();
         else if (screen == 2) showWork();
+        else if (screen == 3) showSettings();
         else if (screen == 4) showReport();
     }
 
@@ -131,6 +132,31 @@ public class MainActivity extends Activity {
         meet.setOnClickListener(v -> openMeeting(false));
         c.addView(meet, Ui.lp(this, ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 0));
+        Ui.space(c, this, 14);
+        // v1.2: real Facebook + Instagram connect card
+        LinearLayout connectCard = Ui.card(this,
+                Store.metaConnected(this) ? Ui.GREEN : Ui.BORDER);
+        connectCard.addView(Ui.text(this,
+                Store.metaConnected(this)
+                        ? "✅ Facebook + Instagram connect করা"
+                        : "🔗 Facebook + Instagram Connect করো",
+                18, Ui.TEXT, true));
+        connectCard.addView(Ui.text(this, MetaApi.statusBn(this),
+                14, Ui.MUTED, false), Ui.lp(this,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 8));
+        Button connectBtn = Ui.primary(this,
+                Store.metaConnected(this)
+                        ? "🔗 Connect-এর অবস্থা দেখো"
+                        : "🔗 Facebook + Instagram Connect করো");
+        connectBtn.setTextSize(17);
+        connectBtn.setMinHeight(Ui.dp(this, 60));
+        connectBtn.setOnClickListener(v -> startActivity(
+                new Intent(this, ConnectActivity.class)));
+        connectCard.addView(connectBtn, Ui.lp(this,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 12));
+        c.addView(connectCard);
         Ui.space(c, this, 22);
         LinearLayout titleRow = Ui.row(this);
         TextView team = Ui.text(this, "Your AI Team", 20, Ui.TEXT, true);
@@ -427,6 +453,51 @@ public class MainActivity extends Activity {
         bablu.addView(babluBtn, Ui.lp(this, ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 12));
         c.addView(bablu);
+        Ui.space(c, this, 14);
+        // v1.2 real API numbers
+        LinearLayout apiCard = Ui.card(this,
+                Store.metaConnected(this) ? Ui.GREEN : Ui.BORDER);
+        apiCard.addView(Ui.text(this, "🔗 আসল হিসাব (Facebook + Instagram)",
+                18, Ui.TEXT, true));
+        TextView apiText = Ui.text(this, "", 15, Ui.TEXT, false);
+        String fbRep = Store.metaFbReport(this);
+        String igRep = Store.metaIgReport(this);
+        apiText.setText(Store.metaConnected(this)
+                ? ((fbRep.isEmpty() && igRep.isEmpty())
+                        ? "Connect করা আছে Boss। নিচের বাটনে চাপ দিলে "
+                                + "Roki/Bablu আসল views/comment টেনে আনবে।"
+                        : (igRep + "\n" + fbRep).trim())
+                : MetaApi.statusBn(this));
+        apiCard.addView(apiText, Ui.lp(this,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 10));
+        Button refreshApi = Ui.primary(this,
+                Store.metaConnected(this)
+                        ? "🔄 আসল হিসাব টেনে আনো"
+                        : "🔗 Facebook + Instagram Connect করো");
+        refreshApi.setOnClickListener(v -> {
+            if (!Store.metaConnected(this)) {
+                startActivity(new Intent(this, ConnectActivity.class));
+                return;
+            }
+            refreshApi.setEnabled(false);
+            apiText.setText("⏳ Roki/Bablu হিসাব টানছে Boss...");
+            MetaApi.refreshReports(this, new MetaApi.Cb<String>() {
+                @Override public void onOk(String note) {
+                    runOnUiThread(() -> showReport());
+                }
+                @Override public void onError(String msg) {
+                    runOnUiThread(() -> {
+                        refreshApi.setEnabled(true);
+                        apiText.setText(msg);
+                    });
+                }
+            });
+        });
+        apiCard.addView(refreshApi, Ui.lp(this,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 12));
+        c.addView(apiCard);
         Ui.space(c, this, 18);
         Button listen = Ui.primary(this, "🌙 দিন শেষের meeting এখনই শুনো");
         listen.setTextSize(18);
@@ -449,6 +520,65 @@ public class MainActivity extends Activity {
         c.addView(header());
         Ui.space(c, this, 18);
         c.addView(Ui.text(this, "⚙ Settings", 26, Ui.TEXT, true));
+        Ui.space(c, this, 14);
+        // v1.2 Meta connect
+        LinearLayout meta = Ui.card(this,
+                Store.metaConnected(this) ? Ui.GREEN : Ui.BORDER);
+        meta.addView(Ui.text(this, "🔗 Facebook + Instagram Connect",
+                18, Ui.TEXT, true));
+        meta.addView(Ui.text(this, MetaApi.statusBn(this)
+                        + "\n\nMeta App ID এখানে বসান Boss (গোপন জিনিস না)। "
+                        + "⚠ App Secret কখনোই দেবেন না — লাগবেও না।",
+                14, Ui.MUTED, false), Ui.lp(this,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 8));
+        EditText appId = Ui.field(this, "Meta App ID (শুধু নম্বর)", false);
+        appId.setText(Store.metaAppId(this));
+        meta.addView(appId, Ui.lp(this, ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 12));
+        Button saveAppId = Ui.ghost(this, "💾 App ID save করো");
+        saveAppId.setOnClickListener(v -> {
+            String id = appId.getText().toString().trim();
+            if (!Meta.validAppId(id)) {
+                Toast.makeText(this, "App ID-টা ঠিক মনে হচ্ছে না Boss — "
+                        + "শুধু নম্বর হবে।", Toast.LENGTH_LONG).show();
+                return;
+            }
+            Store.saveMetaAppId(this, id);
+            Toast.makeText(this, "App ID save হয়ে গেছে Boss ✅",
+                    Toast.LENGTH_SHORT).show();
+        });
+        meta.addView(saveAppId, Ui.lp(this,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 8));
+        Button connectBtn = Ui.primary(this,
+                "🔗 Facebook + Instagram Connect করো");
+        connectBtn.setOnClickListener(v -> {
+            String id = appId.getText().toString().trim();
+            if (!id.isEmpty()) Store.saveMetaAppId(this, id);
+            startActivity(new Intent(this, ConnectActivity.class));
+        });
+        meta.addView(connectBtn, Ui.lp(this,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 8));
+        if (Store.metaConnected(this) || Store.metaTokenExpired(this)) {
+            Button disconnect = Ui.button(this, "🔌 Disconnect করো",
+                    0xFF7F1D1D, Ui.RED);
+            disconnect.setOnClickListener(v -> new AlertDialog.Builder(
+                    this, R.style.OfficeDialog)
+                    .setTitle("Disconnect করবেন Boss?")
+                    .setMessage("Connect-এর token মুছে যাবে। আবার Connect "
+                            + "করা যাবে যেকোনো সময়।")
+                    .setPositiveButton("হ্যাঁ, Disconnect", (d, w) -> {
+                        Store.metaDisconnect(this);
+                        showSettings();
+                    })
+                    .setNegativeButton("না", null).show());
+            meta.addView(disconnect, Ui.lp(this,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 8));
+        }
+        c.addView(meta);
         Ui.space(c, this, 14);
         LinearLayout keys = Ui.card(this, Ui.BORDER);
         keys.addView(Ui.text(this, "🔑 API Key", 18, Ui.TEXT, true));
@@ -588,12 +718,14 @@ public class MainActivity extends Activity {
         c.addView(perm);
         Ui.space(c, this, 14);
         LinearLayout about = Ui.card(this, Ui.BORDER);
-        about.addView(Ui.text(this, "Md AI Office v1.1", 16, Ui.TEXT, true));
+        about.addView(Ui.text(this, "Md AI Office v1.2", 16, Ui.TEXT, true));
         about.addView(Ui.text(this,
                 "শুধু ভিডিওর কাজ: meeting, Roki/Bablu-র upload + comment "
                         + "পড়া + অনুমতি নিয়ে উত্তর, views report, thumbnail, "
-                        + "reel edit, দিন শেষের meeting। কিছুই আপনার Approve "
-                        + "ছাড়া post/DM/reply যাবে না।",
+                        + "reel edit, দিন শেষের meeting। Facebook + Instagram "
+                        + "Connect করলে Roki/Bablu আপনার নিজের Page আর "
+                        + "Instagram সরাসরি পরিচালনা করবে। কিছুই আপনার "
+                        + "Approve ছাড়া post/DM/reply যাবে না।",
                 14, Ui.MUTED, false));
         c.addView(about);
         setScreen(c, 3);

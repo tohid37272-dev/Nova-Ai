@@ -284,6 +284,133 @@ public final class Store {
         prefs(c).edit().remove("reply_queue").apply();
     }
 
+    // ---- v1.2 Meta connect (own Page + linked IG professional) ----
+    // Tokens live ONLY in these private prefs: never exported, logged,
+    // shown or hardcoded. No App Secret is ever stored (none is used).
+    public static String metaAppId(Context c) {
+        return prefs(c).getString("meta_app_id", "");
+    }
+    public static void saveMetaAppId(Context c, String appId) {
+        prefs(c).edit().putString("meta_app_id",
+                appId == null ? "" : appId.trim()).apply();
+    }
+    public static String metaState(Context c) {
+        return prefs(c).getString("meta_oauth_state", "");
+    }
+    public static void saveMetaState(Context c, String state) {
+        prefs(c).edit().putString("meta_oauth_state", state).apply();
+    }
+    public static String metaUserToken(Context c) {
+        return prefs(c).getString("meta_user_token", "");
+    }
+    public static long metaTokenExpiry(Context c) {
+        return prefs(c).getLong("meta_token_expiry", 0);
+    }
+    public static void saveMetaUserToken(Context c, String token, long expiry) {
+        prefs(c).edit().putString("meta_user_token", token)
+                .putLong("meta_token_expiry", expiry).apply();
+    }
+    public static String metaPageId(Context c) {
+        return prefs(c).getString("meta_page_id", "");
+    }
+    public static String metaPageName(Context c) {
+        return prefs(c).getString("meta_page_name", "");
+    }
+    public static String metaPageToken(Context c) {
+        return prefs(c).getString("meta_page_token", "");
+    }
+    public static String metaIgId(Context c) {
+        return prefs(c).getString("meta_ig_id", "");
+    }
+    public static String metaIgUsername(Context c) {
+        return prefs(c).getString("meta_ig_username", "");
+    }
+    public static void saveMetaPage(Context c, String pageId, String pageName,
+                                    String pageToken, String igId,
+                                    String igUsername) {
+        prefs(c).edit().putString("meta_page_id", pageId)
+                .putString("meta_page_name", pageName)
+                .putString("meta_page_token", pageToken)
+                .putString("meta_ig_id", igId == null ? "" : igId)
+                .putString("meta_ig_username", igUsername == null ? "" : igUsername)
+                .putLong("meta_connected_at", System.currentTimeMillis())
+                .apply();
+    }
+    /** Connected = Page chosen with a Page token that has not expired. */
+    public static boolean metaConnected(Context c) {
+        return !metaPageId(c).isEmpty() && !metaPageToken(c).isEmpty()
+                && !Meta.tokenExpired(metaTokenExpiry(c),
+                        System.currentTimeMillis());
+    }
+    public static boolean metaTokenExpired(Context c) {
+        return !metaPageId(c).isEmpty()
+                && Meta.tokenExpired(metaTokenExpiry(c),
+                        System.currentTimeMillis());
+    }
+    /** Disconnect deletes every token/id. App ID stays (not secret) so
+     *  reconnecting is one tap. */
+    public static void metaDisconnect(Context c) {
+        prefs(c).edit()
+                .remove("meta_user_token").remove("meta_token_expiry")
+                .remove("meta_page_id").remove("meta_page_name")
+                .remove("meta_page_token").remove("meta_ig_id")
+                .remove("meta_ig_username").remove("meta_connected_at")
+                .remove("meta_oauth_state")
+                .remove("meta_fb_report").remove("meta_ig_report")
+                .remove("meta_report_time")
+                .apply();
+    }
+    // API report cache for meeting/day-end (real insights, plain text)
+    public static void saveMetaReports(Context c, String fb, String ig) {
+        prefs(c).edit().putString("meta_fb_report", fb == null ? "" : fb)
+                .putString("meta_ig_report", ig == null ? "" : ig)
+                .putLong("meta_report_time", System.currentTimeMillis())
+                .apply();
+    }
+    public static String metaFbReport(Context c) {
+        return prefs(c).getString("meta_fb_report", "");
+    }
+    public static String metaIgReport(Context c) {
+        return prefs(c).getString("meta_ig_report", "");
+    }
+    public static long metaReportTime(Context c) {
+        return prefs(c).getLong("meta_report_time", 0);
+    }
+    public static long metaIgViews(Context c) {
+        return prefs(c).getLong("meta_ig_views", -1);
+    }
+    public static long metaIgPrevViews(Context c) {
+        return prefs(c).getLong("meta_ig_views_prev", -1);
+    }
+    /** Only shifts prev when the value actually changes. */
+    public static void saveMetaIgViews(Context c, long views) {
+        if (views < 0 || views == metaIgViews(c)) return;
+        SharedPreferences.Editor e = prefs(c).edit();
+        if (metaIgViews(c) > 0) e.putLong("meta_ig_views_prev", metaIgViews(c));
+        e.putLong("meta_ig_views", views).apply();
+    }
+    public static void saveMetaBabluViewsIfChanged(Context c, long views) {
+        if (views < 0 || views == babluViews(c)) return;
+        saveBabluViews(c, views);
+    }
+    // reply rate-limit state (persisted so restarts cannot spam)
+    public static long metaLastReplyAt(Context c) {
+        return prefs(c).getLong("meta_last_reply_at", 0);
+    }
+    public static int metaRepliesToday(Context c) {
+        String day = prefs(c).getString("meta_replies_day", "");
+        return Social.todayKey(System.currentTimeMillis()).equals(day)
+                ? prefs(c).getInt("meta_replies_today", 0) : 0;
+    }
+    public static void metaMarkReplySent(Context c) {
+        prefs(c).edit()
+                .putLong("meta_last_reply_at", System.currentTimeMillis())
+                .putString("meta_replies_day",
+                        Social.todayKey(System.currentTimeMillis()))
+                .putInt("meta_replies_today", metaRepliesToday(c) + 1)
+                .apply();
+    }
+
     // ---- day-end meeting time ----
     public static int meetingHour(Context c) {
         return prefs(c).getInt("meeting_hour", 21);

@@ -314,7 +314,15 @@ public class MeetingActivity extends Activity {
     // ---------- meeting script ----------
     private String officeContext() {
         Social.DayStats[] all = Store.allDayStats(this);
-        return Social.daySummary(all).replace("\n", " ");
+        String ctx = Social.daySummary(all).replace("\n", " ");
+        if (Store.metaConnected(this)) {
+            ctx += " Facebook+Instagram connect করা: "
+                    + Meta.connectedLabel(Store.metaPageName(this),
+                            Store.metaIgUsername(this)).replace("\n", ", ")
+                    + ". " + Store.metaIgReport(this)
+                    + " " + Store.metaFbReport(this);
+        }
+        return ctx;
     }
 
     private void greetings() {
@@ -325,34 +333,75 @@ public class MeetingActivity extends Activity {
     }
 
     private String reportLine(int agent) {
-        return Social.reportScript(agent, Store.dayStats(this, agent));
+        String line = Social.reportScript(agent, Store.dayStats(this, agent));
+        // v1.2: append real API numbers when connected (cached fresh)
+        if (Store.metaConnected(this)) {
+            String api = agent == Agents.ROKI
+                    ? Store.metaIgReport(this)
+                    : agent == Agents.BABLU ? Store.metaFbReport(this) : "";
+            if (!api.isEmpty()) line = line + " " + api;
+        }
+        return line;
+    }
+
+    /** Refresh real API data first (when connected), then run. */
+    private void withFreshApi(Runnable then) {
+        if (!Store.metaConnected(this)) { then.run(); return; }
+        long age = System.currentTimeMillis() - Store.metaReportTime(this);
+        if (age >= 0 && age < 10 * 60 * 1000L
+                && !Store.metaFbReport(this).isEmpty()) {
+            then.run();
+            return;
+        }
+        status("⏳ Roki/Bablu আসল হিসাব টানছে Boss...");
+        MetaApi.refreshReports(this, new MetaApi.Cb<String>() {
+            @Override public void onOk(String note) {
+                main.post(then);
+            }
+            @Override public void onError(String msg) {
+                main.post(then); // fall back to local stats, honestly
+            }
+        });
     }
 
     private void agentReport(int agent) {
-        say(agent, reportLine(agent));
+        withFreshApi(() -> say(agent, reportLine(agent)));
     }
 
     private void allReport() {
-        for (int agent : Agents.reportOrder()) {
-            say(agent, reportLine(agent));
-        }
-        banter();
+        withFreshApi(() -> {
+            for (int agent : Agents.reportOrder()) {
+                say(agent, reportLine(agent));
+            }
+            banter();
+        });
     }
 
     /** দিন শেষের meeting: each agent tells the whole day, summary saved. */
     private void dayEndReport() {
         say(Agents.ROKI, "Boss, দিন শেষের meeting শুরু করছি। সারাদিনের সব হিসাব একে একে বলছি।");
-        for (int agent : Agents.reportOrder()) {
-            say(agent, reportLine(agent));
-        }
-        banter();
+        withFreshApi(() -> {
+            for (int agent : Agents.reportOrder()) {
+                say(agent, reportLine(agent));
+            }
+            banter();
+            dayEndClose();
+        });
+    }
+
+    private void dayEndClose() {
         sayThen(Agents.BABLU,
                 "Boss, আজকের হিসাব শেষ। কিছু জানতে চাইলে মুখে বলুন, "
                         + "নাহলে কাল আবার কাজ শুরু হবে।",
                 () -> {
                     Store.addHistory(this, "report", -1,
                             "দিন শেষের meeting summary", "",
-                            Social.daySummary(Store.allDayStats(this)));
+                            Social.daySummary(Store.allDayStats(this))
+                                    + (Store.metaConnected(this)
+                                            ? "\n" + Store.metaIgReport(this)
+                                                    + "\n"
+                                                    + Store.metaFbReport(this)
+                                            : ""));
                     status("🎙 বলুন Boss, শুনছি...");
                 });
     }
@@ -400,22 +449,36 @@ public class MeetingActivity extends Activity {
                 return;
             case UPLOAD: {
                 int up = a.agent >= 0 ? a.agent : Agents.ROKI;
-                sayThen(up, Agents.templateLine(up, Agents.Kind.UPLOAD, text),
-                        () -> openAgent(up, "upload"));
+                String upLine = Store.metaConnected(this)
+                        ? "Boss, video-টা বেছে দিন। Caption সাজিয়ে দেব, "
+                                + "আপনি Approve চাপলেই সরাসরি publish "
+                                + "করে দেব।"
+                        : Agents.templateLine(up, Agents.Kind.UPLOAD, text);
+                sayThen(up, upLine, () -> openAgent(up, "upload"));
                 return;
             }
             case REPLY_COMMENTS: {
                 int rc = a.agent >= 0 ? a.agent : Agents.ROKI;
-                sayThen(rc, Agents.templateLine(rc, Agents.Kind.REPLY_COMMENTS, text),
-                        () -> openAgent(rc, null));
+                String rcLine = Store.metaConnected(this)
+                        ? "Boss, আমি নিজেই comment টেনে এনে ভালো উত্তর "
+                                + "সাজাব। আপনার Approve ছাড়া একটাও "
+                                + "পাঠাব না।"
+                        : Agents.templateLine(rc,
+                                Agents.Kind.REPLY_COMMENTS, text);
+                sayThen(rc, rcLine, () -> openAgent(rc, null));
                 return;
             }
             case CONNECT: {
-                int cn = a.agent >= 0 ? a.agent : Agents.ROKI;
-                sayThen(cn, "Boss, connect মানে আপনার নিজের account-এ ওই app-এ "
-                        + "login করা, আর App-control চালু করা। Password এখানে "
-                        + "লাগবে না। " + Agents.NAMES[cn] + "-র screen খুলছি।",
-                        () -> openAgent(cn, null));
+                int cn = a.agent >= 0 ? a.agent : Agents.BABLU;
+                String line = Store.metaConnected(this)
+                        ? "Boss, Facebook আর Instagram আগেই connect করা আছে। "
+                                + MetaApi.statusBn(this).replace("\n", " ")
+                        : "Boss, Connect screen খুলছি। ওখানে ধাপে ধাপে সব "
+                                + "দেওয়া আছে — App ID বসিয়ে বড় Connect "
+                                + "বাটনটা চাপলেই Roki আর Bablu আপনার Page "
+                                + "আর Instagram পরিচালনা শুরু করবে।";
+                sayThen(cn, line, () -> startActivity(
+                        new Intent(this, ConnectActivity.class)));
                 return;
             }
             case THUMBNAIL: {

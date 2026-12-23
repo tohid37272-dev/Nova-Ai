@@ -50,6 +50,8 @@ public class AgentActivity extends Activity {
     private ScrollView scrollView;
     private View uploadCardView;
     private TextView connectStatus, uploadStatus, coverStatus;
+    private TextView apiStatus, publishProgress;
+    private int apiSentThisSitting = 0;
     private TextView repeatedText, queueText, reportText;
     private LinearLayout pendingBox, commentListBox;
     private EditText topicInput, captionInput, pasteField;
@@ -201,10 +203,28 @@ public class AgentActivity extends Activity {
                 ? "Instagram upload + comment + report"
                 : "Facebook upload + comment + views report");
 
-        // 1) Connect card
+        // 1) Connect card — v1.2 real Meta connect first, v1.1 fallback below
         LinearLayout connect = Ui.card(this, Agents.COLORS[agent]);
-        connect.addView(Ui.text(this, "🔗 " + platformName() + " connect করা",
+        connect.addView(Ui.text(this, "🔗 Facebook + Instagram Connect",
                 18, Ui.TEXT, true));
+        apiStatus = Ui.text(this, MetaApi.statusBn(this), 15, Ui.TEXT, false);
+        connect.addView(apiStatus, mp(8));
+        Button apiConnect = Ui.primary(this,
+                "🔗 Facebook + Instagram Connect করো");
+        apiConnect.setTextSize(17);
+        apiConnect.setMinHeight(Ui.dp(this, 60));
+        apiConnect.setOnClickListener(v -> startActivity(
+                new Intent(this, ConnectActivity.class)));
+        connect.addView(apiConnect, mp(12));
+        connect.addView(Ui.text(this,
+                "Connect করা থাকলে " + Agents.NAMES[agent] + " সরাসরি "
+                        + platformName() + " পরিচালনা করবে: post/video, "
+                        + "comment পড়া, আপনার Approve নিয়ে উত্তর, views "
+                        + "report। Connect না থাকলে নিচের পুরনো উপায় "
+                        + "(screen দেখে) চলবে Boss।",
+                14, Ui.MUTED, false), mp(10));
+        connect.addView(Ui.text(this, "— পুরনো উপায় (Connect ছাড়া) —",
+                14, Ui.MUTED, true), mp(14));
         connect.addView(Ui.text(this,
                 "Boss, এখানে কোনো password লাগবে না। " + platformName()
                         + " app-এ নিজের account-এ login থাকলেই হবে। "
@@ -270,11 +290,12 @@ public class AgentActivity extends Activity {
         uploadCardView = upload;
         upload.addView(Ui.text(this, "📤 Video upload করা", 18, Ui.TEXT, true));
         upload.addView(Ui.text(this,
-                "Video বেছে নিন, caption লিখুন, তারপর পাঠান। শেষের "
+                "Video বেছে নিন, caption লিখুন। Connect করা থাকলে "
+                        + Agents.NAMES[agent] + " সরাসরি " + platformName()
+                        + "-এ publish করবে — আপনার Approve চাপের পরেই। "
+                        + "Connect না থাকলে Share দিয়ে পাঠাতে হবে, শেষের "
                         + "Share/Post চাপটা " + platformName()
-                        + " app-এ আপনাকেই দিতে হবে Boss — ওটা হয়ে গেলে "
-                        + "এখানে এসে \"হয়ে গেছে\" চাপুন, তখনই আমি upload "
-                        + "হয়েছে বলে হিসাব রাখব।",
+                        + " app-এ আপনাকেই দিতে হবে Boss।",
                 14, Ui.MUTED, false), mp(8));
         Button pickVideo = agentBtn("🎬 Video বেছে নিন");
         pickVideo.setOnClickListener(v -> pickDocument("video/*", 41));
@@ -322,10 +343,28 @@ public class AgentActivity extends Activity {
                 13, Ui.MUTED, false);
         upload.addView(coverStatus, mp(8));
 
-        Button send = Ui.button(this, "📤 " + platformName() + "-এ পাঠাও",
+        Button direct = Ui.primary(this, agent == Agents.ROKI
+                ? "🚀 সরাসরি Instagram Reel publish করো (Approve লাগবে)"
+                : "🚀 সরাসরি Facebook Page-এ publish করো (Approve লাগবে)");
+        direct.setTextSize(17);
+        direct.setMinHeight(Ui.dp(this, 60));
+        direct.setOnClickListener(v -> directPublish(direct));
+        upload.addView(direct, mp(14));
+        if (agent == Agents.ROKI) {
+            upload.addView(Ui.text(this,
+                    "সৎ কথা Boss: Instagram direct publish পরীক্ষামূলক — "
+                            + "প্রথমবার ছোট্ট video দিয়ে test করুন। না হলে "
+                            + "নিচের Share উপায়টা আছেই, আমি মিথ্যা "
+                            + "\"হয়ে গেছে\" বলব না।",
+                    13, Ui.MUTED, false), mp(8));
+        }
+        publishProgress = Ui.text(this, "", 15, Ui.TEXT, true);
+        upload.addView(publishProgress, mp(8));
+        Button send = Ui.button(this, "📤 Share দিয়ে " + platformName()
+                        + "-এ পাঠাও (পুরনো উপায়)",
                 0xFF14532D, Ui.GREEN);
         send.setOnClickListener(v -> sendUpload());
-        upload.addView(send, mp(14));
+        upload.addView(send, mp(10));
         c.addView(upload);
         Ui.space(c, this, 14);
 
@@ -334,11 +373,18 @@ public class AgentActivity extends Activity {
         commentsCard.addView(Ui.text(this, "💬 মানুষের comment পড়া ও উত্তর",
                 18, Ui.TEXT, true));
         commentsCard.addView(Ui.text(this,
-                platformName() + "-এ post-এর comment গুলো খুলুন, তারপর "
-                        + "ভাসমান 💬 বোতামে চাপ দিন অথবা notification-এ "
-                        + "\"comment পড়ো\" চাপুন। তারপর এখানে ফিরে এসে "
-                        + "\"পড়া comment দেখাও\" চাপুন Boss।",
+                "Connect করা থাকলে " + Agents.NAMES[agent] + " নিজেই "
+                        + platformName() + " থেকে post আর comment টেনে "
+                        + "আনবে Boss। Connect না থাকলে " + platformName()
+                        + "-এ comment খুলে ভাসমান 💬 বোতামে চাপ দিন, "
+                        + "অথবা নিচে paste করুন।",
                 14, Ui.MUTED, false), mp(8));
+        Button apiComments = Ui.primary(this, "🔗 " + platformName()
+                + " থেকে post + comment আনো");
+        apiComments.setTextSize(17);
+        apiComments.setMinHeight(Ui.dp(this, 58));
+        apiComments.setOnClickListener(v -> loadApiPosts(apiComments));
+        commentsCard.addView(apiComments, mp(12));
         Button reload = agentBtn("🔄 পড়া comment দেখাও");
         reload.setOnClickListener(v -> {
             List<Social.Comment> inbox = Store.commentInbox(this, agent);
@@ -463,7 +509,307 @@ public class AgentActivity extends Activity {
         }
     }
 
+    // ---------------- v1.2 Meta API actions (Approve-gated) ----------------
+    private String currentCaption() {
+        String caption = captionInput.getText().toString().trim();
+        if (caption.isEmpty()) {
+            caption = Social.captionTemplate(
+                    topicInput.getText().toString().trim(), agent);
+        }
+        caption = Social.ensureHashtags(caption, agent);
+        captionInput.setText(caption);
+        return caption;
+    }
+
+    private void directPublish(Button btn) {
+        String caption = currentCaption();
+        String block = Meta.publishBlockReason(true, uploadVideoUri != null,
+                caption, Store.metaConnected(this)
+                        && (agent == Agents.BABLU
+                                || !Store.metaIgId(this).isEmpty()));
+        if (!block.isEmpty()) {
+            toast(block);
+            if (!Store.metaConnected(this)) {
+                startActivity(new Intent(this, ConnectActivity.class));
+            }
+            return;
+        }
+        new AlertDialog.Builder(this, R.style.OfficeDialog)
+                .setTitle("Approve করছেন Boss?")
+                .setMessage(Agents.NAMES[agent] + " এই video-টা সরাসরি "
+                        + platformName() + "-এ publish করবে।\n\nCaption: "
+                        + caption)
+                .setPositiveButton("✅ হ্যাঁ, Approve — publish করো", (d, w) -> {
+                    String gate = Meta.publishBlockReason(true,
+                            uploadVideoUri != null, caption, true);
+                    if (!gate.isEmpty()) { toast(gate); return; }
+                    btn.setEnabled(false);
+                    publishProgress.setText("⏳ Publish শুরু হচ্ছে Boss...");
+                    MetaApi.ProgressCb cb = new MetaApi.ProgressCb() {
+                        @Override public void onProgress(int pct, String note) {
+                            main.post(() -> publishProgress.setText(
+                                    (pct >= 0 ? pct + "% — " : "") + note));
+                        }
+                        @Override public void onOk(String id) {
+                            main.post(() -> {
+                                btn.setEnabled(true);
+                                publishProgress.setText("✅ Publish হয়ে "
+                                        + "গেছে Boss! " + platformName()
+                                        + "-এ গিয়ে দেখে নিন।");
+                                toast("Publish হয়ে গেছে Boss 🎉");
+                                speak("Boss, " + platformName()
+                                        + "-এ publish হয়ে গেছে!");
+                                refreshReport();
+                            });
+                        }
+                        @Override public void onError(String msg) {
+                            main.post(() -> {
+                                btn.setEnabled(true);
+                                publishProgress.setText("❌ " + msg);
+                                toast(msg);
+                            });
+                        }
+                    };
+                    if (agent == Agents.ROKI) {
+                        MetaApi.igPublishReel(this, uploadVideoUri, caption, cb);
+                    } else {
+                        MetaApi.fbPublishVideo(this, uploadVideoUri, caption, cb);
+                    }
+                })
+                .setNegativeButton("না, থাক", null)
+                .show();
+    }
+
+    private void loadApiPosts(Button btn) {
+        if (!Store.metaConnected(this)) {
+            toast("আগে Facebook + Instagram Connect করুন Boss 🔗");
+            startActivity(new Intent(this, ConnectActivity.class));
+            return;
+        }
+        btn.setEnabled(false);
+        btn.setText("⏳ " + platformName() + " থেকে আনছি Boss...");
+        MetaApi.Cb<List<Meta.PostInfo>> cb = new MetaApi.Cb<List<Meta.PostInfo>>() {
+            @Override public void onOk(List<Meta.PostInfo> posts) {
+                main.post(() -> {
+                    btn.setEnabled(true);
+                    btn.setText("🔗 " + platformName()
+                            + " থেকে post + comment আনো");
+                    if (posts.isEmpty()) {
+                        toast(platformName() + "-এ কোনো post পেলাম না Boss।");
+                        return;
+                    }
+                    String[] labels = new String[posts.size()];
+                    for (int i = 0; i < posts.size(); i++) {
+                        Meta.PostInfo p = posts.get(i);
+                        labels[i] = p.label()
+                                + (p.views >= 0 ? "\n👁 " + p.views : "")
+                                + (p.comments >= 0
+                                        ? "  💬 " + p.comments : "")
+                                + (p.likes >= 0 ? "  ❤️ " + p.likes : "");
+                    }
+                    new AlertDialog.Builder(AgentActivity.this,
+                            R.style.OfficeDialog)
+                            .setTitle("কোন post-এর comment পড়ব Boss?")
+                            .setItems(labels, (d, which) ->
+                                    loadApiComments(posts.get(which)))
+                            .setNegativeButton("থাক", null)
+                            .show();
+                    // also cache views from real insights
+                    long total = Meta.sumViews(posts);
+                    if (total >= 0) {
+                        if (agent == Agents.BABLU) {
+                            Store.saveMetaBabluViewsIfChanged(
+                                    AgentActivity.this, total);
+                        } else {
+                            Store.saveMetaIgViews(AgentActivity.this, total);
+                        }
+                    }
+                    refreshReport();
+                });
+            }
+            @Override public void onError(String msg) {
+                main.post(() -> {
+                    btn.setEnabled(true);
+                    btn.setText("🔗 " + platformName()
+                            + " থেকে post + comment আনো");
+                    toast(msg);
+                });
+            }
+        };
+        if (agent == Agents.ROKI) MetaApi.igMedia(this, cb);
+        else MetaApi.fbPosts(this, cb);
+    }
+
+    private void loadApiComments(Meta.PostInfo post) {
+        toast("Comment আনছি Boss...");
+        MetaApi.Cb<List<Meta.ApiComment>> cb =
+                new MetaApi.Cb<List<Meta.ApiComment>>() {
+            @Override public void onOk(List<Meta.ApiComment> comments) {
+                main.post(() -> {
+                    if (comments.isEmpty()) {
+                        toast("এই post-এ এখনো comment নাই Boss।");
+                        return;
+                    }
+                    renderApiComments(comments);
+                    speak("Boss, " + platformName() + " থেকে "
+                            + comments.size() + "টা comment পড়েছি। "
+                            + "উত্তর সাজানো আছে, আপনার Approve লাগবে।");
+                });
+            }
+            @Override public void onError(String msg) {
+                main.post(() -> toast(msg));
+            }
+        };
+        if (agent == Agents.ROKI) MetaApi.igComments(this, post.id, cb);
+        else MetaApi.fbComments(this, post.id, cb);
+    }
+
+    private void renderApiComments(List<Meta.ApiComment> apiComments) {
+        List<Social.Comment> social = new ArrayList<>();
+        List<String> texts = new ArrayList<>();
+        for (Meta.ApiComment c : apiComments) {
+            social.add(c.toSocial());
+            texts.add(c.text);
+        }
+        Store.saveCommentInbox(this, agent, social);
+        Store.logDay(this, agent, "comments_read", platformName() + " api",
+                apiComments.size());
+        List<Agents.Repeated> repeated = Agents.repeatedQuestions(texts);
+        String topQ = repeated.isEmpty() ? "" : repeated.get(0).sample;
+        int topC = repeated.isEmpty() ? 0 : repeated.get(0).count;
+        currentRepeated = topQ;
+        if (agent == Agents.ROKI) {
+            Store.saveRoki(this, apiComments.size(), topQ, topC);
+        } else {
+            Store.saveBabluComments(this, apiComments.size(), topQ, topC);
+        }
+        if (repeatedText != null) {
+            if (repeated.isEmpty()) {
+                repeatedText.setText("মোট " + apiComments.size()
+                        + "টা আসল comment পড়লাম Boss। "
+                        + "বারবার আসা প্রশ্ন পাই নাই।");
+            } else {
+                StringBuilder sb = new StringBuilder();
+                sb.append("মোট ").append(apiComments.size())
+                        .append("টা আসল comment পড়লাম Boss।")
+                        .append("\n\n❓ বারবার আসা প্রশ্ন:");
+                for (Agents.Repeated r : repeated) {
+                    sb.append("\n• \"").append(r.sample)
+                            .append("\" — ").append(r.count).append(" বার");
+                }
+                sb.append("\n\nওটা নিয়ে video বানালে সবাই উত্তর পেয়ে যাবে Boss।");
+                repeatedText.setText(sb.toString());
+            }
+        }
+        if (commentListBox == null) return;
+        commentListBox.removeAllViews();
+        for (Meta.ApiComment c : apiComments) {
+            commentListBox.addView(apiCommentCard(c));
+            Ui.space(commentListBox, this, 12);
+        }
+        Ui.polishTree(commentListBox);
+        refreshReport();
+    }
+
+    private LinearLayout apiCommentCard(Meta.ApiComment api) {
+        Social.Comment cm = api.toSocial();
+        LinearLayout card = Ui.card(this, Ui.BORDER);
+        card.addView(Ui.text(this,
+                cm.author.isEmpty() ? "👤 নাম জানা নাই" : "👤 " + cm.author,
+                15, Agents.COLORS[agent], true));
+        card.addView(Ui.text(this, cm.displayText(), 16, Ui.TEXT, false),
+                mp(6));
+        if (cm.abusive) {
+            card.addView(Ui.text(this,
+                    "⚠ খারাপ কথা — শান্ত উত্তর সাজানো আছে। "
+                            + "চাইলে Skip-ও করতে পারেন Boss।",
+                    13, 0xFFFCA5A5, true), mp(8));
+        }
+        if (cm.personal) {
+            card.addView(Ui.text(this, "🔒 নম্বর/link লুকানো হয়েছে",
+                    13, Ui.MUTED, true), mp(8));
+        }
+        EditText reply = Ui.field(this, "উত্তরটা এখানে বদলাতে পারেন...", true);
+        reply.setMinLines(2);
+        reply.setText(Social.draftReply(cm, agent));
+        card.addView(reply, mp(10));
+        TextView status = Ui.text(this, "", 14, Ui.GREEN, true);
+        LinearLayout row1 = Ui.row(this);
+        Button ai = Ui.ghost(this, "✨ AI উত্তর");
+        ai.setOnClickListener(v -> {
+            ai.setEnabled(false);
+            ai.setText("✨ লিখছি...");
+            Gemini.text(this, Social.replyPrompt(cm, agent), text ->
+                    main.post(() -> {
+                        ai.setEnabled(true);
+                        ai.setText("✨ AI উত্তর");
+                        String clean = Social.sanitizeReply(text);
+                        if (!clean.isEmpty() && Social.replySafe(clean)) {
+                            reply.setText(clean);
+                            toast("AI উত্তর ready Boss ✨");
+                        } else {
+                            toast("Gemini পেলাম না Boss, সাজানো উত্তরটাই রাখলাম।");
+                        }
+                    }));
+        });
+        row1.addView(ai, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        Button skip = Ui.ghost(this, "Skip");
+        row1.addView(skip, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        card.addView(row1, mp(8));
+        Button approve = Ui.button(this, "✅ Approve — সরাসরি পাঠাও",
+                0xFF14532D, Ui.GREEN);
+        approve.setOnClickListener(v -> {
+            String text = Social.sanitizeReply(reply.getText().toString());
+            Meta.SendGate gate = new Meta.SendGate(
+                    Store.metaLastReplyAt(this), apiSentThisSitting);
+            String block = gate.blockReason(true, text,
+                    System.currentTimeMillis());
+            if (!block.isEmpty()) { toast(block); return; }
+            approve.setEnabled(false);
+            status.setText("⏳ পাঠাচ্ছি Boss...");
+            MetaApi.Cb<String> cb = new MetaApi.Cb<String>() {
+                @Override public void onOk(String note) {
+                    apiSentThisSitting++;
+                    main.post(() -> {
+                        skip.setEnabled(false);
+                        ai.setEnabled(false);
+                        reply.setEnabled(false);
+                        status.setText(note);
+                        refreshReport();
+                    });
+                }
+                @Override public void onError(String msg) {
+                    main.post(() -> {
+                        approve.setEnabled(true);
+                        status.setText("❌ " + msg);
+                        status.setTextColor(0xFFFCA5A5);
+                        toast(msg);
+                    });
+                }
+            };
+            if (agent == Agents.ROKI) {
+                MetaApi.igReply(this, api.id, text, cb);
+            } else {
+                MetaApi.fbReply(this, api.id, text, cb);
+            }
+        });
+        skip.setOnClickListener(v -> {
+            approve.setEnabled(false);
+            skip.setEnabled(false);
+            ai.setEnabled(false);
+            reply.setEnabled(false);
+            status.setText("⏭ Skip করা হয়েছে Boss।");
+            status.setTextColor(Ui.MUTED);
+        });
+        card.addView(approve, mp(8));
+        card.addView(status, mp(8));
+        return card;
+    }
+
     private void refreshConnect() {
+        if (apiStatus != null) apiStatus.setText(MetaApi.statusBn(this));
         if (connectStatus == null) return;
         boolean installed = appInstalled(platformPkg());
         boolean control = false;
@@ -827,8 +1173,11 @@ public class AgentActivity extends Activity {
         dm.addView(Ui.text(this,
                 "Guide-এর লেখা তৈরি করে রাখুন। আপনি Approve চাপলেই "
                         + "লেখাটা copy হয়ে Instagram খুলবে — নিজে নিজে "
-                        + "DM পাঠাব না Boss, তাহলে account-এ spam ধরা খেতে পারে। "
-                        + "আসল auto-DM-এর জন্য Meta-র approved tool লাগে।",
+                        + "DM পাঠাব না Boss, তাহলে account-এ spam ধরা খেতে পারে।\n"
+                        + "সৎ কথা: Connect করলেও Meta-র নিয়মে কেউ আগে "
+                        + "message না করলে DM পাঠানো যায় না, আর message "
+                        + "করলেও অল্প সময়ের মধ্যে উত্তর দিতে হয়। তাই "
+                        + "guide DM-এর জন্য এই copy উপায়টাই নিরাপদ Boss।",
                 14, Ui.MUTED, false), mp(8));
         EditText guide = Ui.field(this, "DM-এ যা পাঠাবেন...", true);
         guide.setText(Store.guide(this));
@@ -867,10 +1216,51 @@ public class AgentActivity extends Activity {
         card.addView(Ui.text(this, "👁 Facebook views কত Boss?",
                 18, Ui.TEXT, true));
         card.addView(Ui.text(this,
-                "Views-এর সংখ্যাটা লিখুন, অথবা Facebook থেকে share/copy "
-                        + "করা লেখা paste করুন। আগের হিসাবের সঙ্গে তুলনা করে "
-                        + "বলব কমলো নাকি বাড়লো।",
+                "Connect করা থাকলে আমি নিজেই Facebook থেকে আসল views "
+                        + "টেনে আনব Boss, কমলে লাল সাবধানও দেব। Connect না "
+                        + "থাকলে views-এর সংখ্যাটা লিখুন বা paste করুন।",
                 14, Ui.MUTED, false), mp(8));
+        TextView apiViews = Ui.text(this, "", 16, Ui.TEXT, false);
+        Button fetchViews = Ui.primary(this,
+                "🔗 Facebook থেকে আসল views আনো");
+        fetchViews.setOnClickListener(v -> {
+            if (!Store.metaConnected(this)) {
+                toast("আগে Facebook + Instagram Connect করুন Boss 🔗");
+                startActivity(new Intent(this, ConnectActivity.class));
+                return;
+            }
+            fetchViews.setEnabled(false);
+            apiViews.setText("⏳ Bablu views টানছে Boss...");
+            MetaApi.refreshReports(this, new MetaApi.Cb<String>() {
+                @Override public void onOk(String note) {
+                    main.post(() -> {
+                        fetchViews.setEnabled(true);
+                        String fb = Store.metaFbReport(
+                                AgentActivity.this);
+                        apiViews.setText(fb.isEmpty() ? note : fb);
+                        long v = Store.babluViews(AgentActivity.this);
+                        long prev = Store.babluPrevViews(AgentActivity.this);
+                        String alert = Meta.viewsAlertBn(v, prev, "Facebook");
+                        if (!alert.isEmpty()) {
+                            apiViews.setText(fb + "\n" + alert);
+                            apiViews.setTextColor(0xFFFCA5A5);
+                            speak(alert);
+                        } else if (v >= 0) {
+                            speak("Boss, Facebook views এখন " + v + "।");
+                        }
+                        refreshReport();
+                    });
+                }
+                @Override public void onError(String msg) {
+                    main.post(() -> {
+                        fetchViews.setEnabled(true);
+                        apiViews.setText(msg);
+                    });
+                }
+            });
+        });
+        card.addView(fetchViews, mp(12));
+        card.addView(apiViews, mp(10));
         long cur = Store.babluViews(this), prev = Store.babluPrevViews(this);
         if (cur >= 0) {
             card.addView(Ui.text(this, "এখনকার হিসাব: " + cur
