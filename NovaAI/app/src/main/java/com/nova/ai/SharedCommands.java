@@ -106,6 +106,9 @@ public class SharedCommands {
                                  AppControl.Reply reply) {
         String cmd = raw.toLowerCase(Locale.ROOT).trim();
 
+        // v5.0: always-on commands (সবসময় শুনো চালু করো / শোনা
+        // বন্ধ করো / তুমি কি শুনছো) on every voice surface.
+        if (AlwaysOn.handleCommand(ctx, raw, reply)) return true;
         // v4.5: "setup ঠিক আছে কিনা বলো"
         if (SetupCheck.handle(ctx, raw, reply)) return true;
         if (handlePhone(ctx, raw, reply)) return true;

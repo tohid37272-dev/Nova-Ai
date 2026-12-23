@@ -257,6 +257,8 @@ public class MainActivity extends Activity {
         updateBriefing();
         handleWakeIntent(getIntent());
         handleExternalIntent(getIntent());
+        // v5.0: always-on voice — auto-start / one-time permission card
+        maybeAlwaysOnSetup();
         // v4.9: press animation on every tappable (cards, nav, mic)
         Ui.polishTree(findViewById(android.R.id.content));
     }
@@ -726,6 +728,13 @@ public class MainActivity extends Activity {
         final AppControl.Reply replyCb = text -> reply(text, originVoice);
         String cmd = raw.toLowerCase(Locale.ROOT).trim();
 
+        // v5.0: always-on commands (সবসময় শুনো চালু করো / শোনা
+        // বন্ধ করো / তুমি কি শুনছো) work on every voice surface.
+        if (AlwaysOn.handleCommand(this, raw, replyCb)) {
+            if (showInput) notice(raw, true, originVoice);
+            return;
+        }
+
         // Wake word (Settings toggle): "Hey Nova" wakes, "Sleep Nova" sleeps.
         boolean wakeOn = getSharedPreferences(SettingsActivity.PREFS, MODE_PRIVATE)
                 .getBoolean(SettingsActivity.KEY_WAKE, false);
@@ -784,7 +793,7 @@ public class MainActivity extends Activity {
             PowerCommands.cancelPending();
             VideoMaker.cancel();
             reply("ঠিক আছে, থামলাম। আবার কথা বলতে mic-এ চাপ দাও, "
-                    + "বা বাইরে থাকলে বলো: Hey Nova");
+                    + "বা বাইরে থাকলে সরাসরি বললেই আমি শুনব");
             if (voiceOrigin) {
                 chatScroll.postDelayed(() -> showPanel(homePanel), 1600);
             }
@@ -2612,6 +2621,21 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int requestCode, String[] permissions,
                                            int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == 501) {
+            // v5.0 always-on setup: mic granted -> start immediately.
+            if (WakeWordService.hasMicPermission(this)
+                    && WakeWordService.isEnabled(this)) {
+                WakeWordService.start(this);
+                Toast.makeText(this,
+                        "🔴 চালু হলো — এখন অ্যাপের বাইরে গিয়ে বলো: টর্চ জ্বালাও",
+                        Toast.LENGTH_LONG).show();
+            } else {
+                Toast.makeText(this,
+                        "Mic permission ছাড়া বাইরে শুনতে পারব না — "
+                                + "Menu → 🎙 সবসময় শুনবে থেকে আবার দাও",
+                        Toast.LENGTH_LONG).show();
+            }
+        }
         if (requestCode == 1) {
             if (grantResults.length > 0
                     && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
@@ -2647,17 +2671,72 @@ public class MainActivity extends Activity {
         }
     }
 
+    // ---------- v5.0: always-on first-run setup ----------
+    private void maybeAlwaysOnSetup() {
+        SharedPreferences sp = getSharedPreferences(
+                SettingsActivity.PREFS, MODE_PRIVATE);
+        boolean mic = WakeWordService.hasMicPermission(this);
+        boolean notif = android.os.Build.VERSION.SDK_INT < 33
+                || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                        == PackageManager.PERMISSION_GRANTED;
+        if (mic && WakeWordService.isEnabled(this)
+                && !WakeWordService.isRunning()) {
+            WakeWordService.start(this);
+        }
+        if (sp.getBoolean("always_on_setup_seen_v5", false)) return;
+        if (mic && notif) {
+            sp.edit().putBoolean("always_on_setup_seen_v5", true).apply();
+            Toast.makeText(this,
+                    "🔴 সবসময় শুনবে চালু — অ্যাপের বাইরে গেলেও সরাসরি বললেই হবে",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        new AlertDialog.Builder(this, R.style.NovaDialog)
+                .setTitle("🎙 সবসময় শুনবে — একবার permission দাও")
+                .setMessage("এখন থেকে NOVA অ্যাপের বাইরে গেলেও শুনবে। "
+                        + "উপরে 🔴 NOVA শুনছে notification থাকবে, আর সরাসরি "
+                        + "বললেই হবে — Hey Nova বলতে হবে না, অ্যাপে ঢুকে "
+                        + "voice চালুও করতে হবে না।\n\n"
+                        + "শুধু একবার Mic + Notification permission Allow করো।\n"
+                        + "• থামাতে বলো: থামো (শোনা চলবে)\n"
+                        + "• পুরো বন্ধ করতে বলো: voice বন্ধ করো\n"
+                        + "• Battery একটু বেশি লাগবে, mic-এর dot জ্বলবে "
+                        + "(Android-এর নিয়ম)")
+                .setPositiveButton("Permission দাও", (d, w) -> {
+                    sp.edit().putBoolean("always_on_setup_seen_v5", true).apply();
+                    java.util.ArrayList<String> need = new java.util.ArrayList<>();
+                    if (!mic) need.add(Manifest.permission.RECORD_AUDIO);
+                    if (!notif && android.os.Build.VERSION.SDK_INT >= 33) {
+                        need.add(Manifest.permission.POST_NOTIFICATIONS);
+                    }
+                    if (!need.isEmpty()) {
+                        requestPermissions(need.toArray(new String[0]), 501);
+                    }
+                })
+                .setNeutralButton("Battery ছাড় দাও", (d, w) -> {
+                    try {
+                        Intent i = new Intent(
+                                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                Uri.parse("package:" + getPackageName()));
+                        startActivity(i);
+                    } catch (Exception ignored) { }
+                })
+                .setNegativeButton("পরে", (d, w) ->
+                        sp.edit().putBoolean("always_on_setup_seen_v5", true).apply())
+                .show();
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
         resumed = true;
         WakeWordService.setAppForeground(true);
         WakeWordService.setAppBusy(true);
-        // If background listening is on but the service died (phone killed
-        // it / reboot), restart it now that we are in the foreground.
+        // v5.0: always-on voice is ON by default — (re)start it on
+        // every app launch/resume so leaving the app never kills
+        // voice. Only an explicit off choice stops this.
         if (WakeWordService.isEnabled(this) && !WakeWordService.isRunning()
-                && checkSelfPermission(Manifest.permission.RECORD_AUDIO)
-                        == PackageManager.PERMISSION_GRANTED) {
+                && WakeWordService.hasMicPermission(this)) {
             WakeWordService.start(this);
         }
         updateOnlineLabel();

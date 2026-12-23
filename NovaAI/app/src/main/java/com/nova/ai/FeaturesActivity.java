@@ -149,6 +149,7 @@ public class FeaturesActivity extends Activity {
             case "messages": return "💬 মেসেজ সহকারী";
             case "twostranger": return "👋 Two Stranger চ্যাট";
             case "handsfree": return "🎙 Hands-free control";
+            case "alwayson": return "🎙 সবসময় শুনবে";
             case "setup": return "✅ Setup চেক";
             case "voicenotes": return "🎙 Voice Notes";
             case "commandroutines": return "🔁 Command Routines";
@@ -170,6 +171,7 @@ public class FeaturesActivity extends Activity {
             case "messages": return "মেসেজ পড়বে, তুমি বললেই উত্তর লিখবে";
             case "twostranger": return "NOVA সাহায্য করবে, পাঠানো তোমার অনুমতিতে";
             case "handsfree": return "মোবাইল না ধরে মুখে বলে গান, টর্চ, volume, lock";
+            case "alwayson": return "অ্যাপের বাইরেও শুনবে — সরাসরি বললেই হবে";
             case "setup": return "কোন permission বাকি আছে, এক স্ক্রিনে";
             case "voicenotes": return "রেকর্ড, শোনো, পড়ো — delete-এ অনুমতি লাগবে";
             case "commandroutines": return "এক নামে অনেক কাজ পরপর";
@@ -228,6 +230,7 @@ public class FeaturesActivity extends Activity {
             case "messages": buildMessages(box); break;
             case "twostranger": buildTwoStranger(box); break;
             case "handsfree": buildHandsFree(box); break;
+            case "alwayson": buildAlwaysOn(box); break;
             case "setup": buildSetup(box); break;
             case "voicenotes": buildVoiceNotes(box); break;
             case "commandroutines": buildCommandRoutines(box); break;
@@ -303,6 +306,7 @@ public class FeaturesActivity extends Activity {
         }, true);
         box.addView(Ui.section(this, "🎙 কণ্ঠ ও Voice"));
         addGrid(box, new String[][]{
+            {"🔴", "সবসময় শুনবে", "alwayson"},
             {"🎙", "কণ্ঠ স্টুডিও", "voicestudio"},
             {"🗂", "জমা (তৈরি ফাইল)", "studiojoma"},
             {"📞", "Voice Call", "voicecall"},
@@ -529,6 +533,123 @@ public class FeaturesActivity extends Activity {
         box.addView(label("Voice: ফোন খুঁজে দাও • ring বন্ধ করো • storage কত • ফোনের অবস্থা বলো",14,0xFFD9B8BF,false));
     }
 
+
+    // ---------- v5.0: 🎙 সবসময় শুনবে ----------
+    private void buildAlwaysOn(LinearLayout box) {
+        boolean mic = WakeWordService.hasMicPermission(this);
+        boolean notif = Build.VERSION.SDK_INT < 33
+                || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                        == PackageManager.PERMISSION_GRANTED;
+        boolean on = WakeWordService.isEnabled(this);
+        boolean paused = WakeWordService.isPaused(this);
+        boolean battery = SetupCheck.batteryUnrestricted(this);
+        TextView status = label(WakeWordService.statusText(this)
+                + "\n" + (mic ? "✅" : "⛔") + " Mic permission"
+                + "\n" + (notif ? "✅" : "⛔") + " Notification permission"
+                + "\n" + (battery ? "✅" : "🟡") + " Battery unrestricted"
+                + (battery ? "" : " — না দিলে ফোন শোনা মেরে ফেলতে পারে")
+                + "\n\nঅ্যাপের বাইরে গেলেও উপরে 🔴 NOVA শুনছে notification "
+                + "থাকবে। সরাসরি বললেই হবে: টর্চ জ্বালাও, গান চালাও, "
+                + "আবহাওয়া বলো — Hey Nova লাগবে না, অ্যাপে ঢুকতেও হবে না।"
+                + "\nথামাতে বলো: থামো (শোনা চলবে)। পুরো বন্ধ: voice বন্ধ করো।",
+                15, Color.WHITE, false);
+        status.setBackgroundResource(R.drawable.glass_card);
+        status.setPadding(dp(16), dp(16), dp(16), dp(16));
+        box.addView(status);
+
+        if (!mic || !notif) {
+            Button perm = glassBtn("🎙 Mic + Notification permission দাও");
+            perm.setOnClickListener(v -> {
+                java.util.ArrayList<String> need = new java.util.ArrayList<>();
+                if (!mic) need.add(Manifest.permission.RECORD_AUDIO);
+                if (!notif && Build.VERSION.SDK_INT >= 33) {
+                    need.add(Manifest.permission.POST_NOTIFICATIONS);
+                }
+                requestPermissions(need.toArray(new String[0]), 502);
+                Toast.makeText(this, "Allow করে এই screen-এ ফিরে এসো",
+                        Toast.LENGTH_LONG).show();
+            });
+            box.addView(perm);
+        }
+        Button toggle = glassBtn(on
+                ? "🌙 সবসময় শোনা বন্ধ করো"
+                : "🔴 সবসময় শুনবে চালু করো");
+        toggle.setOnClickListener(v -> {
+            if (WakeWordService.isEnabled(this)) {
+                WakeWordService.stop(this);
+                Toast.makeText(this, "বন্ধ হলো। আবার চালু করতে এই বাটনেই চাপ দাও।",
+                        Toast.LENGTH_LONG).show();
+            } else if (!WakeWordService.hasMicPermission(this)) {
+                requestPermissions(new String[]{
+                        Manifest.permission.RECORD_AUDIO}, 502);
+            } else {
+                WakeWordService.setEnabled(this, true);
+                WakeWordService.setPaused(this, false);
+                boolean started = WakeWordService.start(this);
+                Toast.makeText(this, started
+                        ? "চালু হলো ✓ বাইরে গিয়ে বলো: টর্চ জ্বালাও"
+                        : "চালু করা গেল না — battery unrestricted করে আবার চেষ্টা করো",
+                        Toast.LENGTH_LONG).show();
+            }
+            build();
+        });
+        box.addView(toggle);
+        if (on) {
+            Button pauseBtn = glassBtn(paused
+                    ? "▶ আবার শুনো" : "⏸ সাময়িক থামো");
+            pauseBtn.setOnClickListener(v -> {
+                if (WakeWordService.isPaused(this)) {
+                    WakeWordService.resume(this);
+                } else {
+                    WakeWordService.pause(this);
+                }
+                build();
+            });
+            box.addView(pauseBtn);
+        }
+        CheckBox wakeOnly = new CheckBox(this);
+        wakeOnly.setText("শুধু 'Hey Nova' শুনলেই জাগবে (wake-word mode)");
+        wakeOnly.setTextColor(Color.WHITE);
+        wakeOnly.setTextSize(15);
+        wakeOnly.setMinHeight(dp(52));
+        wakeOnly.setChecked(WakeWordService.isWakeOnly(this));
+        wakeOnly.setOnCheckedChangeListener((b, checked) -> {
+            WakeWordService.setWakeOnly(this, checked);
+            Toast.makeText(this, checked
+                    ? "এখন শুধু Hey Nova বললেই শুনবে"
+                    : "এখন সরাসরি সব command শুনবে ✓",
+                    Toast.LENGTH_SHORT).show();
+        });
+        box.addView(wakeOnly);
+        if (!battery) {
+            Button batt = glassBtn("🔋 Battery unrestricted করো (শোনা যেন না মরে)");
+            batt.setOnClickListener(v -> {
+                try {
+                    startActivity(new Intent(
+                            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            Uri.parse("package:" + getPackageName())));
+                } catch (Exception e) {
+                    Toast.makeText(this,
+                            "Settings → Apps → NOVA AI → Battery → Unrestricted",
+                            Toast.LENGTH_LONG).show();
+                }
+            });
+            box.addView(batt);
+        }
+        Button test = glassBtn("🧪 Test: বাইরে গিয়ে বলো — টর্চ জ্বালাও");
+        test.setOnClickListener(v -> Toast.makeText(this,
+                "এখন Home-এ যাও বা অন্য অ্যাপ খোলো, তারপর বলো: টর্চ জ্বালাও। "
+                        + "উপরে 🔴 NOVA শুনছে notification থাকলেই ঠিক আছে।",
+                Toast.LENGTH_LONG).show());
+        box.addView(test);
+        box.addView(label("সৎ কথা: notification আর mic-এর dot সবসময় দেখা যাবে "
+                + "(Android-এর নিয়ম), battery একটু বেশি লাগবে। ফোন restart "
+                + "বা force-stop-এর পর একবার notification-এ tap বা NOVA "
+                + "খুলতে হবে — তারপর আবার সবসময় শুনবে। কিছু ফোনে autostart "
+                + "Allow করতে হয় (Settings → Apps → NOVA AI)।",
+                14, 0xFFD9B8BF, false));
+    }
+
     // ---------- v4.2 Hands-free control ----------
     private void buildHandsFree(LinearLayout box) {
         boolean mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO)
@@ -539,7 +660,7 @@ public class FeaturesActivity extends Activity {
         TextView status = label(
                 (mic ? "✅" : "⛔") + " Mic permission"
                         + (mic ? " আছে" : " নেই — voice চলবে না") + "\n"
-                        + (bg ? "✅" : "⛔") + " Background listening (Hey Nova)"
+                        + (bg ? "🔴" : "⛔") + " সবসময় শুনবে (অ্যাপের বাইরেও)"
                         + (bg ? " চালু" : " বন্ধ") + "\n"
                         + (notif ? "✅" : "⛔") + " Notification access"
                         + (notif ? " আছে — গান কন্ট্রোল নিশ্চিত হবে"
@@ -557,12 +678,12 @@ public class FeaturesActivity extends Activity {
         result.setPadding(0, dp(10), 0, dp(10));
 
         Button bgBtn = glassBtn(bg
-                ? "🌙 Background listening বন্ধ করো (ঘুমাও)"
-                : "🎙 Background listening চালু করো (Hey Nova)");
+                ? "🌙 সবসময় শোনা বন্ধ করো"
+                : "🎙 সবসময় শুনবে চালু করো");
         bgBtn.setOnClickListener(v -> {
             if (WakeWordService.isEnabled(this)) {
                 WakeWordService.stop(this);
-                Toast.makeText(this, "Background listening বন্ধ হলো। "
+                Toast.makeText(this, "সবসময় শোনা বন্ধ হলো। "
                         + "আবার চালু করতে এই বাটনেই চাপ দাও।",
                         Toast.LENGTH_LONG).show();
             } else if (checkSelfPermission(
@@ -576,7 +697,7 @@ public class FeaturesActivity extends Activity {
                 WakeWordService.setEnabled(this, true);
                 boolean started = WakeWordService.start(this);
                 Toast.makeText(this, started
-                        ? "চালু হলো ✓ এখন অ্যাপের বাইরেও বলো: Hey Nova"
+                        ? "চালু হলো ✓ এখন অ্যাপের বাইরে গিয়ে বলো: টর্চ জ্বালাও"
                         : "চালু করতে পারলাম না — ফোনের battery "
                                 + "settings-এ NOVA-কে unrestricted করো।",
                         Toast.LENGTH_LONG).show();
@@ -852,7 +973,7 @@ public class FeaturesActivity extends Activity {
         box.addView(v44Status);
 
         TextView cmds = label("🎙 মুখে যা যা বলতে পারো:\n"
-                + "• Hey Nova — NOVA বলবে \"বলো\", তারপর command দাও\n"
+                + "• অ্যাপের বাইরেও সরাসরি command দাও — Hey Nova লাগবে না\n"
                 + "• টর্চ জ্বালাও / টর্চ বন্ধ করো\n"
                 + "• গান থামাও / গান আবার চালাও / পরের গান / আগের গান\n"
                 + "• ভলিউম বাড়াও / কমাও / অর্ধেক করো / বন্ধ করো / চালু করো\n"
@@ -942,7 +1063,7 @@ public class FeaturesActivity extends Activity {
         }
 
         TextView note = label("🎙 Voice আলাদা, messenger আলাদা (v4.5)\n"
-                + "• Mic / Hey Nova / Voice Call-এ মুখে যা বলবে, তা "
+                + "• Mic / সবসময় শোনা / Voice Call-এ মুখে যা বলবে, তা "
                 + "chat-এ message হবে না — শুধু voice screen-এ দেখাবে "
                 + "আর মুখে উত্তর শুনবে।\n"
                 + "• Messenger শুধু লেখা message-এর জন্য। Chat-এর "
@@ -951,7 +1072,7 @@ public class FeaturesActivity extends Activity {
                 + "বলে দেবে কী বাকি।\n"
                 + "• Quick Settings tile: ওপর থেকে টেনে নামিয়ে "
                 + "tile যোগ করলে এক চাপে voice চালু হবে।\n"
-                + "• ফোন restart-এর পর Hey Nova-র জন্য একবার "
+                + "• ফোন restart-এর পর সবসময় শোনার জন্য একবার "
                 + "notification-এ চাপ দিতে হতে পারে (Android-এর "
                 + "নিয়ম, কোনো app-ই নিজে mic চালু করতে পারে না)।\n"
                 + "• Restricted settings এলে: Settings → Apps → "

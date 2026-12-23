@@ -105,7 +105,7 @@ public class NovaNotificationListener extends NotificationListenerService {
                     lastCallAt = now;
                     tts.speak("কল আসছে"
                                     + (caller.isEmpty() ? "" : ": " + caller)
-                                    + "। ধরতে বলো: Hey Nova, কল ধরো। "
+                                    + "। ধরতে বলো: কল ধরো। "
                                     + "কেটে দিতে বলো: কল কেটে দাও।",
                             TextToSpeech.QUEUE_FLUSH, null, "nova_call");
                 }

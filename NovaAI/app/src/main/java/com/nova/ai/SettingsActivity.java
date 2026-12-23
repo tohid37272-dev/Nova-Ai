@@ -205,20 +205,26 @@ public class SettingsActivity extends Activity {
         convo.setOnCheckedChangeListener((b, checked) -> prefs.edit()
                 .putBoolean(KEY_CONTINUOUS, checked)
                 .putBoolean(KEY_CONVO, checked).apply());
+        // v5.0: optional wake-word-only mode (default OFF = direct
+        // listening, Md's demand). The old wake_word pref is retired.
         CheckBox wake = findViewById(R.id.wakeBox);
-        wake.setChecked(prefs.getBoolean(KEY_WAKE, false));
-        wake.setOnCheckedChangeListener((b, checked) -> prefs.edit().putBoolean(KEY_WAKE, checked).apply());
+        wake.setText("শুধু 'Hey Nova' শুনলেই জাগবে (wake-word mode) — "
+                + "বন্ধ থাকলে সরাসরি সব command শুনবে");
+        wake.setChecked(WakeWordService.isWakeOnly(this));
+        wake.setOnCheckedChangeListener((b, checked) ->
+                WakeWordService.setWakeOnly(this, checked));
 
         // v3.1: background listening — "Hey Nova" works outside the app.
         bgListenBox = findViewById(R.id.bgListenBox);
-        bgListenBox.setChecked(prefs.getBoolean(KEY_BG_LISTEN, false));
+        bgListenBox.setText("🎙 সবসময় শুনবে — অ্যাপের বাইরেও, সরাসরি বললেই হবে");
+        bgListenBox.setChecked(WakeWordService.isEnabled(this));
         bgListenBox.setOnCheckedChangeListener((b, checked) -> {
             if (updatingBgBox) return;
             if (checked) {
                 confirmBackgroundListening();
             } else {
                 WakeWordService.stop(this);
-                Toast.makeText(this, "Background listening বন্ধ — অ্যাপের বাইরে আর শুনবে না",
+                Toast.makeText(this, "সবসময় শোনা বন্ধ — অ্যাপের বাইরে আর শুনবে না",
                         Toast.LENGTH_SHORT).show();
             }
         });
@@ -451,13 +457,15 @@ public class SettingsActivity extends Activity {
 
     private void confirmBackgroundListening() {
         new AlertDialog.Builder(this, R.style.NovaDialog)
-                .setTitle("🎙 Background listening চালু করবে?")
-                .setMessage("চালু থাকলে অ্যাপের বাইরে থাকলেও 'Hey Nova' বললেই NOVA জেগে "
-                        + "Listening খুলবে।\n\n"
-                        + "• উপরে 'NOVA is listening' notification সবসময় থাকবে, mic-এর dot জ্বলবে\n"
+                .setTitle("🎙 সবসময় শুনবে চালু করবে?")
+                .setMessage("চালু থাকলে অ্যাপের বাইরে গেলেও NOVA শুনবে — "
+                        + "সরাসরি বললেই হবে, Hey Nova বলতে হবে না, অ্যাপে "
+                        + "ঢুকে voice চালুও করতে হবে না।\n\n"
+                        + "• উপরে 🔴 NOVA শুনছে notification সবসময় থাকবে, mic-এর dot জ্বলবে\n"
                         + "• Battery একটু বেশি লাগবে\n"
                         + "• Mic + Notification permission Allow করতে হবে\n"
-                        + "• বন্ধ করতে: এই toggle off, notification-এর Stop, বা বলো 'Sleep Nova'")
+                        + "• থামাতে বলো: থামো • পুরো বন্ধ: voice বন্ধ করো, "
+                        + "notification-এর বন্ধ করো, বা এই toggle off")
                 .setPositiveButton("চালু করো", (d, w) -> requestBgPermissions())
                 .setNegativeButton("না", (d, w) -> setBgBoxChecked(false))
                 .setOnCancelListener(d -> setBgBoxChecked(false))
@@ -484,9 +492,9 @@ public class SettingsActivity extends Activity {
 
     private void startBackgroundListening() {
         WakeWordService.setEnabled(this, true);
-        prefs.edit().putBoolean(KEY_WAKE, true).apply();
+        WakeWordService.setPaused(this, false);
         if (WakeWordService.start(this)) {
-            Toast.makeText(this, "চালু হয়েছে ✓ এখন অ্যাপের বাইরে গিয়ে 'Hey Nova' বলো",
+            Toast.makeText(this, "চালু হয়েছে ✓ এখন অ্যাপের বাইরে গিয়ে বলো: টর্চ জ্বালাও",
                     Toast.LENGTH_LONG).show();
         } else {
             setBgBoxChecked(false);
@@ -507,7 +515,7 @@ public class SettingsActivity extends Activity {
             startBackgroundListening();
         } else {
             setBgBoxChecked(false);
-            Toast.makeText(this, "Mic permission Allow না করলে background listening চলবে না",
+            Toast.makeText(this, "Mic permission Allow না করলে সবসময় শোনা চলবে না",
                     Toast.LENGTH_LONG).show();
         }
     }

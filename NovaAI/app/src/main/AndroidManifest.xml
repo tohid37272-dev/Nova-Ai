@@ -182,7 +182,7 @@
             android:name=".RoutineReceiver"
             android:exported="false" />
 
-        <!-- v3.1: background wake-word listening, microphone type (Android 14+) -->
+        <!-- v5.0: always-on voice outside the app, microphone type (Android 14+) -->
         <service
             android:name=".WakeWordService"
             android:exported="false"
@@ -202,6 +202,7 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
         <!-- v4.5: Quick Settings tile — one tap starts voice -->

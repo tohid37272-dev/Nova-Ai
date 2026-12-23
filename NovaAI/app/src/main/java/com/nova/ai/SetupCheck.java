@@ -56,10 +56,12 @@ public class SetupCheck {
         out.add(new Item("notif_perm", "🔔 Notification permission",
                 android.os.Build.VERSION.SDK_INT < 33
                         || perm(ctx, Manifest.permission.POST_NOTIFICATIONS),
-                "Allow করো — Hey Nova-র notification দেখাবে"));
-        out.add(new Item("bg", "👂 Background listening (Hey Nova)",
-                WakeWordService.isEnabled(ctx),
-                "Menu → Hands-free থেকে চালু করো"));
+                "Allow করো — 🔴 NOVA শুনছে notification দেখাবে"));
+        out.add(new Item("bg", "🔴 সবসময় শুনবে (অ্যাপের বাইরেও)",
+                WakeWordService.isEnabled(ctx)
+                        && WakeWordService.hasMicPermission(ctx)
+                        && !WakeWordService.isPaused(ctx),
+                "Menu → 🎙 সবসময় শুনবে থেকে চালু করো"));
         out.add(new Item("notif_access", "🔔 Notification access",
                 DeviceControl.hasNotificationAccess(ctx),
                 "Settings-এ NOVA AI Allow করো — গান/notification/কল জানানো"));
@@ -68,7 +70,7 @@ public class SetupCheck {
                 "Installed apps → NOVA AI → On → Allow — গান auto-play, lock, screenshot"));
         out.add(new Item("battery", "🔋 Battery unrestricted",
                 batteryUnrestricted(ctx),
-                "NOVA-কে battery saver থেকে ছাড় দাও — না হলে Hey Nova মরে যেতে পারে"));
+                "NOVA-কে battery saver থেকে ছাড় দাও — না হলে সবসময় শোনা মরে যেতে পারে"));
         out.add(new Item("contacts", "👥 Contacts",
                 perm(ctx, Manifest.permission.READ_CONTACTS),
                 "Allow করো — নাম বলে কল/SMS"));
