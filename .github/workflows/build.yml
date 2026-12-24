@@ -5,6 +5,7 @@ on:
     paths:
       - 'NovaAI/**'
       - 'MdAIOffice/**'
+      - 'BDXY1/**'
       - '.github/workflows/build.yml'
   workflow_dispatch:
 
@@ -102,3 +103,50 @@ jobs:
         with:
           name: MD-AI-OFFICE-APK
           path: Md-AI-Office.apk
+
+  build-game:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Accept licenses and install Android 34
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Decode images
+        run: |
+          for f in $(find BDXY1 -name '*.b64'); do
+            base64 -d "$f" > "${f%.b64}"
+            rm "$f"
+            echo "Decoded ${f%.b64}"
+          done
+          find BDXY1 -name 'settings.gradle'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build APK
+        run: |
+          echo "sdk.dir=$ANDROID_HOME" > BDXY1/local.properties
+          gradle -p BDXY1 assembleDebug --stacktrace
+          APK=$(find BDXY1 -path '*outputs/apk/debug/*.apk' | head -1)
+          echo "APK: $APK"
+          cp "$APK" BDXY1.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: BDXY1-APK
+          path: BDXY1.apk
