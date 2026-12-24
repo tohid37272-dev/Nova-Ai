@@ -2,202 +2,400 @@ package com.md.bdxy1;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
-import android.graphics.Color;
-import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.Rect;
 import android.graphics.RectF;
-import android.graphics.Shader;
-import android.graphics.Typeface;
 import android.view.MotionEvent;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 
+import java.io.InputStream;
 import java.util.Random;
 
-/** BDXY 1 - single SurfaceView game: menu, Dhaka world, missions, garage, badges, map. */
+/**
+ * BDXY 1 v2.0 — landscape, pseudo-3D behind-vehicle Dhaka driving.
+ * Composition matches previews-v2: menu title left / hero right, rickshaw large
+ * bottom-centre, road to horizon, buildings+signs both sides, metro overhead,
+ * minimap top-left, mission banner top-centre, coins top-right,
+ * steering bottom-left, horn + speedometer bottom-right.
+ */
 public class GameView extends SurfaceView implements SurfaceHolder.Callback, Runnable {
-    private static final int ST_MENU = 0, ST_PLAY = 1, ST_MISSIONS = 2, ST_GARAGE = 3, ST_BADGES = 4, ST_MAP = 5;
-    private static final float[] ROAD_X = {200f, 650f, 1100f, 1550f, 2000f, 2400f};
-    private static final float[] ROAD_Y = {200f, 700f, 1200f, 1700f, 2200f, 2700f, 3200f};
-    private static final float ROAD_W = 150f;
-    private static final String[] SHOPS = {"চায়ের দোকান", "বিরিয়ানি হাউস", "মোবাইল শপ", "ফার্মেসি",
-            "কাপড়ের দোকান", "মিষ্টির দোকান", "বই ঘর", "হোটেল ঢাকা", "সেলুন", "বেকারি"};
-    private static final int[] PAINTS = {0xFF00C853, 0xFFD32F2F, 0xFF1565C0, 0xFFFF8F00, 0xFF6A1B9A, 0xFF00838F, 0xFFF9A825};
+    static final int SCR_MENU = 0, SCR_MISSIONS = 1, SCR_GARAGE = 2, SCR_BADGES = 3,
+            SCR_MAP = 4, SCR_PLAY = 5;
+    static final int B_PLAY = 1, B_MISSIONS = 2, B_GARAGE = 3, B_BADGES = 4, B_MAP = 5,
+            B_BACK = 6, B_MUTE = 7, B_PAUSE = 8, B_RESUME = 9, B_RESTART = 10, B_MENU = 11,
+            B_NEXT = 12, B_RETRY = 13, B_BUY = 14, B_PREV = 15, B_NEXTVEH = 16, B_FREE = 17,
+            B_MISSION0 = 100, B_BADGE0 = 200, B_PAINT0 = 300;
 
-    private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final RectF rf = new RectF(), rf2 = new RectF();
-    private final Path path = new Path();
+    static final float SEG = 200f;
+    static final int SEG_N = 900;
+    static final float TRACK = SEG * SEG_N;
+    static final float ROAD_W = 2100f;
+    static final float CAM_H = 1150f;
+    static final float CAM_DEPTH = 0.84f;
+    static final float PLAYER_Z = CAM_H * CAM_DEPTH;
+    static final int DRAW = 95;
+
+    private final Context ctx;
     private final Sound sound = new Sound();
     private Thread thread;
     private volatile boolean running;
-    private int W = 720, H = 1280;
-    private int state = ST_MENU;
-    private float time;
+    private int viewW = 1600, viewH = 900;
+    private Bitmap menuBg, roadBg, heroImg;
+    private boolean mutedSave;
 
-    // ---- save / profile ----
-    private int coins, diamonds, xp, vehicle, ownedMask, missionUnlocked, claimedMask;
-    private int missionsDone, coinsEarned;
-    private float distanceM;
-    private final int[] stars = new int[Data.MISSION_COUNT];
-    private int paintIdx;
+    int coins, diamonds, xp, vehicle, ownedMask, missionUnlocked, claimedMask;
+    int missionsDone, coinsEarned;
+    float distanceM;
+    final int[] stars = new int[Data.MISSION_COUNT];
+    int paintIdx = -1;
+    static final int[] PAINTS = {0xFFD32F2F, 0xFF2E9E4F, 0xFF1565C0, 0xFFFF8F00, 0xFF6A1B9A, 0xFF00838F};
 
-    // ---- buttons (fixed pool, rebuilt each frame) ----
-    private final int[] btnId = new int[48];
-    private final RectF[] btnRect = new RectF[48];
-    private int btnCount, pressedId = -1;
+    int screen = SCR_MENU;
+    int garageSel = 0;
+    String toast = "";
+    float toastT = 0f;
+    long pressedAt = 0;
+    int pressedId = -1;
 
-    // ---- world ----
-    private float[] bx, by, bw, bh; private int[] bcol, bsign; private int bCount;
-    private float[] treeX, treeY; private int treeCount;
-    private final float[] coinX = new float[40], coinY = new float[40];
-    private final boolean[] coinOn = new boolean[40];
-    // traffic: x,y,speed,roadIdx,dir,kind,color,vertical
-    private final float[][] traffic = new float[16][8];
-    private final float[][] peds = new float[22][5]; // x,y,tx,ty,colorSeed
-    private final Random rng = new Random(42);
+    final int[] btnId = new int[80];
+    final RectF[] btnRect = new RectF[80];
+    int btnCount = 0;
 
-    // ---- player / run ----
-    private final float[] pl = new float[4]; // x,y,angle,speed
-    private float health = 100f, shake, crashCd, camX, camY;
-    private int score, sessionCoins;
-    private boolean paused, gameOver, won;
-    private String overReason = "";
-    private int activeMission = -1, phase, targetIdx, targetCount, coinsNeeded, coinsGot;
-    private final float[] tx = new float[10], ty = new float[10];
-    private float timer, lastReward; private int lastStars;
-    private String toast = ""; private float toastT;
-    private boolean hasPassenger;
+    final float[] segCurve = new float[SEG_N];
+    final float[] segY = new float[SEG_N];
+    final byte[] segZone = new byte[SEG_N];
 
-    // ---- touch controls ----
-    private int joyId = -1, gasId = -1, brakeId = -1, hornId = -1;
-    private float joyX, joyY, joyDX, joyDY;
-    private boolean gasOn, brakeOn;
+    int mission = -1;
+    float pos, playerX, speed, runDistM, timeLeft, timeUsed, health, score;
+    int runCoins, collected, checkpointIdx, crashes, overtakes;
+    boolean paused, finished, won, countdownOn;
+    float countdown, shake, bgShift, popupT;
+    String popup = "";
+    float finishReward;
+    int finishStars;
+    float tiltSteer = 0f;
 
-    public GameView(Context ctx) {
-        super(ctx);
+    final int[] pointerCtl = new int[12];
+    boolean ctlLeft, ctlRight, ctlGas, ctlBrake;
+
+    static final int CARS = 26, COINS_N = 42;
+    final float[] carZ = new float[CARS], carX = new float[CARS], carSpd = new float[CARS];
+    final int[] carKind = new int[CARS], carColor = new int[CARS];
+    final float[] coinZ = new float[COINS_N], coinX = new float[COINS_N];
+    final boolean[] coinTaken = new boolean[COINS_N];
+    final Random rnd = new Random(20261224L);
+    float animT = 0f;
+
+    public GameView(Context context) {
+        super(context);
+        ctx = context;
         getHolder().addCallback(this);
         setFocusable(true);
-        for (int i = 0; i < btnRect.length; i++) btnRect[i] = new RectF();
-        tp.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
         loadSave();
-        buildWorld();
-        resetPlayer();
+        buildTrack();
+        loadBitmaps();
+        sound.init();
+        sound.muted = mutedSave;
     }
 
-    // ================= save =================
+    private void loadBitmaps() {
+        menuBg = loadAsset("menu_bg.jpg");
+        roadBg = loadAsset("road_bg.jpg");
+        heroImg = loadAsset("hero.jpg");
+    }
+
+    private Bitmap loadAsset(String name) {
+        try {
+            InputStream in = ctx.getAssets().open(name);
+            Bitmap b = BitmapFactory.decodeStream(in);
+            in.close();
+            return b;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     private void loadSave() {
-        SharedPreferences sp = getContext().getSharedPreferences("bdxy1", Context.MODE_PRIVATE);
+        SharedPreferences sp = ctx.getSharedPreferences("bdxy1", Context.MODE_PRIVATE);
         int[] out = new int[11];
         Logic.parseSave(sp.getString("save", ""), out, stars);
-        coins = out[0]; diamonds = out[1]; xp = out[2]; vehicle = out[3]; ownedMask = out[4];
-        missionUnlocked = Math.min(out[5], Data.MISSION_COUNT - 1); claimedMask = out[6];
-        missionsDone = out[7]; coinsEarned = out[8]; distanceM = out[9];
-        sound.muted = out[10] == 1;
-        paintIdx = sp.getInt("paint", 0);
-        if ((ownedMask & (1 << vehicle)) == 0) vehicle = 0;
+        coins = out[0]; diamonds = out[1]; xp = out[2]; vehicle = out[3];
+        ownedMask = out[4]; missionUnlocked = Math.min(out[5], Data.MISSION_COUNT - 1);
+        claimedMask = out[6]; missionsDone = out[7]; coinsEarned = out[8];
+        distanceM = out[9]; mutedSave = out[10] != 0;
+        paintIdx = sp.getInt("paint", -1);
+        garageSel = vehicle;
     }
 
-    private void save() {
+    void save() {
         String s = Logic.serializeSave(coins, diamonds, xp, vehicle, ownedMask, missionUnlocked,
                 stars, claimedMask, missionsDone, coinsEarned, distanceM, sound.muted);
-        getContext().getSharedPreferences("bdxy1", Context.MODE_PRIVATE).edit()
+        ctx.getSharedPreferences("bdxy1", Context.MODE_PRIVATE).edit()
                 .putString("save", s).putInt("paint", paintIdx).apply();
     }
 
-    private int level() { return Logic.levelForXp(xp); }
-    private int vehiclesOwned() { return Integer.bitCount(ownedMask); }
-    private int totalStars() { int t = 0; for (int s : stars) t += s; return t; }
-    private void toast(String s) { toast = s; toastT = 2.6f; }
+    int level() { return Logic.levelForXp(xp); }
+    int vehColor(int kind) {
+        return paintIdx >= 0 && kind == vehicle ? PAINTS[paintIdx] : Data.VEH_COLOR[kind];
+    }
 
-    // ================= world gen =================
-    private void buildWorld() {
-        float[] txb = new float[400], tyb = new float[400], twb = new float[400], thb = new float[400];
-        int[] tcb = new int[400], tsb = new int[400];
-        int[] palette = {0xFFEF9A9A, 0xFFFFCC80, 0xFFA5D6A7, 0xFF90CAF9, 0xFFCE93D8, 0xFFFFF59D, 0xFFBCAAA4, 0xFF80CBC4};
-        int n = 0;
-        for (int gx = 0; gx < ROAD_X.length - 1; gx++) {
-            for (int gy = 0; gy < ROAD_Y.length - 1; gy++) {
-                float x0 = ROAD_X[gx] + ROAD_W / 2 + 14, x1 = ROAD_X[gx + 1] - ROAD_W / 2 - 14;
-                float y0 = ROAD_Y[gy] + ROAD_W / 2 + 14, y1 = ROAD_Y[gy + 1] - ROAD_W / 2 - 14;
-                // Hatirjheel lake area: keep clear
-                float cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-                float dx = (cx - 1720f) / 430f, dy = (cy - 1250f) / 330f;
-                if (dx * dx + dy * dy < 1.15f) continue;
-                int cols = 2, rows = 2;
-                for (int i = 0; i < cols; i++) for (int j = 0; j < rows; j++) {
-                    if (rng.nextFloat() < 0.12f) continue;
-                    float cw = (x1 - x0) / cols, ch = (y1 - y0) / rows;
-                    txb[n] = x0 + i * cw + 6; tyb[n] = y0 + j * ch + 6;
-                    twb[n] = cw - 12; thb[n] = ch - 12;
-                    tcb[n] = palette[rng.nextInt(palette.length)];
-                    tsb[n] = rng.nextInt(SHOPS.length);
-                    n++;
+    private int trackIdx;
+    private float lastY;
+
+    private void addSegment(float curve, float y, int zone) {
+        if (trackIdx >= SEG_N) return;
+        segCurve[trackIdx] = curve;
+        segY[trackIdx] = y;
+        segZone[trackIdx] = (byte) zone;
+        trackIdx++;
+    }
+
+    private void addRoad(int enter, int hold, int leave, float curve, float hill, int zone) {
+        float startY = lastY, endY = lastY + hill;
+        int total = enter + hold + leave;
+        for (int n = 0; n < enter; n++)
+            addSegment(curve * easeIn(0, 1, (float) n / enter),
+                    startY + (endY - startY) * easeInOut(0, 1, (float) n / total), zone);
+        for (int n = 0; n < hold; n++)
+            addSegment(curve,
+                    startY + (endY - startY) * easeInOut(0, 1, (float) (enter + n) / total), zone);
+        for (int n = 0; n < leave; n++)
+            addSegment(curve * easeInOut(1, 0, (float) n / leave),
+                    startY + (endY - startY) * easeInOut(0, 1, (float) (enter + hold + n) / total), zone);
+        lastY = endY;
+    }
+
+    private static float easeIn(float a, float b, float t) { return a + (b - a) * t * t; }
+    private static float easeInOut(float a, float b, float t) {
+        return a + (b - a) * (-(float) Math.cos(t * Math.PI) / 2f + 0.5f);
+    }
+
+    private void buildTrack() {
+        trackIdx = 0; lastY = 0;
+        addRoad(25, 25, 25, 0, 0, 0);
+        addRoad(30, 30, 30, 1.3f, 260, 1);
+        addRoad(25, 35, 25, 0, -160, 2);
+        addRoad(30, 30, 30, -1.7f, 120, 0);
+        addRoad(20, 25, 20, 1.0f, 420, 1);
+        addRoad(30, 30, 30, -1.1f, -380, 3);
+        addRoad(25, 25, 25, 1.9f, 0, 0);
+        addRoad(25, 40, 25, 0, 200, 2);
+        addRoad(30, 30, 30, -1.5f, -200, 1);
+        addRoad(20, 20, 20, 1.2f, 300, 3);
+        addRoad(25, 25, 25, -2.0f, -300, 0);
+        addRoad(30, 40, 30, 0, 0, 1);
+        while (trackIdx < SEG_N) addSegment(0, lastY, 0);
+        for (int i = 0; i < 60; i++) {
+            int idx = SEG_N - 60 + i;
+            segY[idx] = segY[idx] * (1f - i / 60f);
+        }
+    }
+
+    private float curveAt(float z) {
+        int i = ((int) (z / SEG)) % SEG_N;
+        if (i < 0) i += SEG_N;
+        return segCurve[i];
+    }
+
+    void startMission(int m) {
+        mission = m;
+        screen = SCR_PLAY;
+        pos = 0; playerX = 0; speed = 0; runDistM = 0; timeUsed = 0;
+        health = 100; score = 0; runCoins = 0; collected = 0;
+        checkpointIdx = 0; crashes = 0; overtakes = 0;
+        paused = false; finished = false; won = false;
+        countdownOn = true; countdown = 3.2f; shake = 0; popupT = 0;
+        timeLeft = m >= 0 ? Data.MIS_TIME[m] : 0;
+        resetTraffic();
+        sound.engine(0, false);
+    }
+
+    private void resetTraffic() {
+        int[] kinds = {0, 1, 1, 3, 4, 2, 0, 1, 3, 4};
+        int[] cols = {0xFFD32F2F, 0xFF2E9E4F, 0xFF1565C0, 0xFFFF8F00, 0xFF6A1B9A, 0xFF00838F};
+        for (int i = 0; i < CARS; i++) {
+            carZ[i] = 2600f + i * (TRACK - 6000f) / CARS + rnd.nextFloat() * 2400f;
+            carX[i] = -0.72f + rnd.nextFloat() * 1.44f;
+            carKind[i] = kinds[i % kinds.length];
+            carColor[i] = carKind[i] == 1 ? 0xFF2E9E4F : cols[i % cols.length];
+            carSpd[i] = Data.VEH_SPEED[carKind[i]] * (0.34f + rnd.nextFloat() * 0.22f);
+        }
+        for (int i = 0; i < COINS_N; i++) {
+            coinZ[i] = 3000f + i * (TRACK - 6000f) / COINS_N;
+            coinX[i] = -0.65f + (i % 5) * 0.32f;
+            coinTaken[i] = false;
+        }
+    }
+
+    private float wrapZ(float z) {
+        z %= TRACK;
+        return z < 0 ? z + TRACK : z;
+    }
+
+    private float relZ(float z) { return wrapZ(z - pos); }
+
+    void update(float dt) {
+        animT += dt;
+        if (toastT > 0) toastT -= dt;
+        if (popupT > 0) popupT -= dt;
+        if (screen != SCR_PLAY || paused || finished) {
+            sound.engine(0, false);
+            return;
+        }
+        if (countdownOn) {
+            countdown -= dt;
+            if (countdown <= 0) countdownOn = false;
+            return;
+        }
+        float maxSpd = Data.VEH_SPEED[vehicle];
+        float speedFrac = speed / maxSpd;
+        boolean offroad = Math.abs(playerX) > 1.02f;
+        speed = Logic.speedStep(speed, ctlGas, ctlBrake, dt, maxSpd,
+                Data.VEH_ACCEL[vehicle], offroad);
+        float steer = (ctlRight ? 1 : 0) - (ctlLeft ? 1 : 0) + tiltSteer;
+        steer = Logic.clamp(steer, -1f, 1f);
+        float curve = curveAt(pos + PLAYER_Z);
+        playerX = Logic.steerStep(playerX, steer, speedFrac, dt,
+                Data.VEH_HANDLING[vehicle] * 0.62f, curve);
+        if (offroad && speedFrac > 0.25f) shake = Math.max(shake, 2.2f);
+        float dz = speed * dt;
+        pos = wrapZ(pos + dz);
+        float dm = Logic.metres(dz);
+        runDistM += dm;
+        distanceM += dm;
+        score += dm * 2f;
+        bgShift -= curve * speedFrac * dt * 26f;
+        timeUsed += dt;
+        if (mission >= 0) {
+            timeLeft -= dt;
+            if (Logic.timerExpired(timeLeft)) { finishRun(false, "সময় শেষ! Time Up"); return; }
+        }
+        if (shake > 0) shake = Math.max(0, shake - dt * 26f);
+
+        float playerW = vehicle == 3 ? 0.62f : 0.44f;
+        for (int i = 0; i < CARS; i++) {
+            float before = relZ(carZ[i]);
+            carZ[i] = wrapZ(carZ[i] + carSpd[i] * dt);
+            float after = relZ(carZ[i]);
+            float carW = carKind[i] == 3 ? 0.62f : carKind[i] == 2 ? 0.30f : 0.44f;
+            if (after > PLAYER_Z * 0.72f && after < PLAYER_Z * 1.30f
+                    && Logic.overlap(playerX, playerW, carX[i], carW, 0.82f)
+                    && speed > carSpd[i] * 0.9f) {
+                float dmg = Logic.crashDamage((speed - carSpd[i]) / 38f);
+                crashes++;
+                health -= Math.max(6f, dmg);
+                speed = Math.min(speed, carSpd[i] * 0.55f);
+                shake = 9f;
+                sound.crash();
+                showPopup("💥 ধাক্কা! Crash");
+                carZ[i] = wrapZ(carZ[i] + 2600f);
+                if (mission >= 0 && Data.MIS_TYPE[mission] == Data.M_NOCRASH) {
+                    finishRun(false, "ধাক্কা লেগেছে! No-Crash Failed");
+                    return;
+                }
+                if (health <= 0) { finishRun(false, "গাড়ি ভেঙে গেছে! Wrecked"); return; }
+            } else if (before > PLAYER_Z && after <= PLAYER_Z && speedFrac > 0.2f) {
+                overtakes++;
+                if (Logic.nearMiss(playerX, playerW, carX[i], carW, speedFrac)) {
+                    score += 120;
+                    runCoins += 2; coins += 2; coinsEarned += 2;
+                    showPopup("🔥 Near Miss +120");
+                    sound.coin();
+                } else {
+                    score += 40;
                 }
             }
         }
-        bCount = n; bx = txb; by = tyb; bw = twb; bh = thb; bcol = tcb; bsign = tsb;
-        treeX = new float[160]; treeY = new float[160]; treeCount = 0;
-        for (float rx : ROAD_X) for (float y = 120; y < Data.WORLD_H && treeCount < 160; y += 260) {
-            treeX[treeCount] = rx - ROAD_W / 2 - 26; treeY[treeCount++] = y + rng.nextInt(60);
-            if (treeCount < 160) { treeX[treeCount] = rx + ROAD_W / 2 + 26; treeY[treeCount++] = y + 130; }
+        for (int i = 0; i < COINS_N; i++) {
+            if (coinTaken[i]) continue;
+            float rz = relZ(coinZ[i]);
+            if (rz < PLAYER_Z * 1.25f && Math.abs(coinX[i] - playerX) < 0.38f && speed > 400f) {
+                collected++;
+                runCoins += 5; coins += 5; coinsEarned += 5;
+                score += 50;
+                sound.coin();
+                showPopup("🪙 +5");
+                coinZ[i] = wrapZ(pos + TRACK * 0.55f + rnd.nextFloat() * 8000f);
+            }
         }
-        for (int i = 0; i < coinX.length; i++) placeCoin(i);
-        for (int i = 0; i < traffic.length; i++) {
-            boolean vert = rng.nextBoolean();
-            traffic[i][7] = vert ? 1 : 0;
-            traffic[i][3] = rng.nextInt(vert ? ROAD_X.length : ROAD_Y.length);
-            traffic[i][4] = rng.nextBoolean() ? 1 : -1;
-            traffic[i][2] = 90 + rng.nextInt(110);
-            traffic[i][5] = rng.nextInt(5);
-            traffic[i][6] = rng.nextInt(PAINTS.length);
-            float along = rng.nextFloat() * (vert ? Data.WORLD_H : Data.WORLD_W);
-            setTrafficPos(i, along);
+        if (mission >= 0 && Data.MIS_TYPE[mission] == Data.M_RACE) {
+            int need = Data.MIS_COUNT[mission];
+            float step = Data.MIS_DIST[mission] / (float) (need + 1);
+            if (checkpointIdx < need && runDistM >= step * (checkpointIdx + 1)) {
+                checkpointIdx++;
+                timeLeft += 8f;
+                showPopup("🏁 Checkpoint +8s");
+                sound.coin();
+            }
         }
-        for (int i = 0; i < peds.length; i++) {
-            peds[i][0] = ROAD_X[rng.nextInt(ROAD_X.length)] + (rng.nextBoolean() ? 95 : -95);
-            peds[i][1] = rng.nextFloat() * Data.WORLD_H;
-            peds[i][2] = peds[i][0]; peds[i][3] = peds[i][1] + (rng.nextBoolean() ? 300 : -300);
-            peds[i][4] = rng.nextInt(PAINTS.length);
+        if (mission >= 0 && Logic.missionDone(Data.MIS_TYPE[mission], runDistM,
+                Data.MIS_DIST[mission], collected, Data.MIS_COUNT[mission], crashes)) {
+            finishRun(true, "মিশন শেষ! Mission Complete");
+            return;
         }
+        sound.engine(speedFrac, true);
     }
 
-    private void setTrafficPos(int i, float along) {
-        boolean vert = traffic[i][7] == 1;
-        float lane = (traffic[i][4] > 0 ? 34 : -34);
-        if (vert) { traffic[i][0] = ROAD_X[(int) traffic[i][3]] + lane; traffic[i][1] = along; }
-        else { traffic[i][1] = ROAD_Y[(int) traffic[i][3]] - lane; traffic[i][0] = along; }
+    private void showPopup(String s) { popup = s; popupT = 1.15f; }
+
+    private void finishRun(boolean success, String title) {
+        finished = true;
+        won = success;
+        popup = title;
+        sound.engine(0, false);
+        if (success && mission >= 0) {
+            int reward = Logic.missionReward(Data.MIS_REWARD[mission], timeLeft, Data.MIS_TIME[mission]);
+            finishReward = reward;
+            finishStars = Logic.missionStars(timeLeft, Data.MIS_TIME[mission], health);
+            coins += reward; coinsEarned += reward;
+            xp += reward / 2 + 40;
+            if (finishStars == 3) diamonds += 1;
+            if (finishStars > stars[mission]) stars[mission] = finishStars;
+            if (mission == missionUnlocked && missionUnlocked < Data.MISSION_COUNT - 1)
+                missionUnlocked++;
+            missionsDone++;
+            sound.win();
+        } else {
+            finishReward = 0; finishStars = 0;
+            xp += (int) (runDistM / 120f);
+        }
+        save();
     }
 
-    private void placeCoin(int i) {
-        if (rng.nextBoolean()) { coinX[i] = ROAD_X[rng.nextInt(ROAD_X.length)] + rng.nextInt(61) - 30; coinY[i] = 120 + rng.nextFloat() * (Data.WORLD_H - 240); }
-        else { coinY[i] = ROAD_Y[rng.nextInt(ROAD_Y.length)] + rng.nextInt(61) - 30; coinX[i] = 120 + rng.nextFloat() * (Data.WORLD_W - 240); }
-        coinOn[i] = true;
+    public void onPauseGame() {
+        if (screen == SCR_PLAY && !finished) paused = true;
+        sound.engine(0, false);
+        save();
     }
 
-    private void resetPlayer() {
-        pl[0] = ROAD_X[2] + 34; pl[1] = ROAD_Y[3] + 120; pl[2] = 0; pl[3] = 0;
-        health = 100f; shake = 0; crashCd = 0; hasPassenger = false;
-        camX = pl[0]; camY = pl[1];
-    }
+    public void setTilt(float t) { tiltSteer = Logic.clamp(t, -1f, 1f); }
 
-    // ================= lifecycle =================
-    @Override public void surfaceCreated(SurfaceHolder h) {
-        sound.init();
+    public void debugSetScreen(int s) { screen = s; }
+    public void debugStartMission(int m) { startMission(m); countdownOn = false; ctlGas = true; }
+    public void debugStep(float dt) { update(dt); }
+    public void debugSetSize(int w, int h) { viewW = w; viewH = h; }
+
+    // ------------------------------------------------------------ lifecycle / thread
+    @Override public void surfaceCreated(SurfaceHolder holder) {
         running = true;
-        thread = new Thread(this, "bdxy1-loop");
+        thread = new Thread(this);
         thread.start();
     }
-    @Override public void surfaceChanged(SurfaceHolder h, int f, int w, int ht) { W = w; H = ht; }
-    @Override public void surfaceDestroyed(SurfaceHolder h) {
-        running = false;
-        save();
-        sound.engine(0, false);
-        try { if (thread != null) thread.join(500); } catch (InterruptedException ignored) {}
+
+    @Override public void surfaceChanged(SurfaceHolder holder, int format, int w, int h) {
+        viewW = w; viewH = h;
     }
-    public void onPauseGame() { if (state == ST_PLAY && !gameOver && !won) paused = true; save(); sound.engine(0, false); }
+
+    @Override public void surfaceDestroyed(SurfaceHolder holder) {
+        running = false;
+        sound.engine(0, false);
+        try { if (thread != null) thread.join(400); } catch (Exception ignored) {}
+    }
 
     @Override public void run() {
         long last = System.nanoTime();
@@ -209,898 +407,1014 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             Canvas c = null;
             try {
                 c = getHolder().lockCanvas();
-                if (c != null) drawGame(c);
+                if (c != null) drawFrame(c, viewW, viewH);
             } catch (Exception ignored) {
             } finally {
-                if (c != null) { try { getHolder().unlockCanvasAndPost(c); } catch (Exception ignored) {} }
+                if (c != null) {
+                    try { getHolder().unlockCanvasAndPost(c); } catch (Exception ignored) {}
+                }
             }
+            try { Thread.sleep(8); } catch (Exception ignored) {}
         }
     }
 
-    // ================= update =================
-    private void update(float dt) {
-        time += dt;
-        if (toastT > 0) toastT -= dt;
-        if (state != ST_PLAY || paused || gameOver || won) { sound.engine(0, false); return; }
-
-        float throttle = 0, steer = 0;
-        if (gasOn) throttle += 1f;
-        if (brakeOn) throttle -= 1f;
-        if (joyId != -1) { steer = Logic.clamp(joyDX / 55f, -1f, 1f); throttle += Logic.clamp(-joyDY / 55f, -1f, 1f); }
-        throttle = Logic.clamp(throttle, -1f, 1f);
-        float travelled = Logic.stepVehicle(pl, throttle, steer, dt,
-                Data.VEH_SPEED[vehicle], Data.VEH_ACCEL[vehicle], Data.VEH_HANDLING[vehicle]);
-        distanceM += travelled / 10f;
-        pl[0] = Logic.clamp(pl[0], 40, Data.WORLD_W - 40);
-        pl[1] = Logic.clamp(pl[1], 40, Data.WORLD_H - 40);
-        camX += (pl[0] - camX) * Math.min(1f, dt * 5f);
-        camY += (pl[1] - camY) * Math.min(1f, dt * 5f);
-        if (shake > 0) shake = Math.max(0, shake - dt * 26f);
-        if (crashCd > 0) crashCd -= dt;
-        sound.engine(Math.abs(pl[3]) / Data.VEH_SPEED[vehicle], true);
-
-        // building collision
-        float r = Data.VEH_RADIUS[vehicle];
-        for (int i = 0; i < bCount; i++) {
-            if (Math.abs(bx[i] - pl[0]) > 320 || Math.abs(by[i] - pl[1]) > 320) continue;
-            float pen = Logic.circleRectHit(pl[0], pl[1], r, bx[i], by[i], bx[i] + bw[i], by[i] + bh[i]);
-            if (pen > 0) { crash(pl[0] - bx[i] - bw[i] / 2, pl[1] - by[i] - bh[i] / 2, pen); break; }
-        }
-        // traffic
-        for (int i = 0; i < traffic.length; i++) {
-            boolean vert = traffic[i][7] == 1;
-            float along = (vert ? traffic[i][1] : traffic[i][0]) + traffic[i][4] * traffic[i][2] * dt;
-            float lim = vert ? Data.WORLD_H : Data.WORLD_W;
-            if (along > lim + 80) along = -80; if (along < -80) along = lim + 80;
-            setTrafficPos(i, along);
-            if (Logic.circleHit(pl[0], pl[1], r, traffic[i][0], traffic[i][1], Data.VEH_RADIUS[(int) traffic[i][5]] + 4))
-                crash(pl[0] - traffic[i][0], pl[1] - traffic[i][1], 10f);
-        }
-        // pedestrians stroll
-        for (int i = 0; i < peds.length; i++) {
-            float dx = peds[i][2] - peds[i][0], dy = peds[i][3] - peds[i][1];
-            float d = (float) Math.sqrt(dx * dx + dy * dy);
-            if (d < 8) { peds[i][3] = peds[i][1] + (rng.nextBoolean() ? 320 : -320); }
-            else { peds[i][0] += dx / d * 34f * dt; peds[i][1] += dy / d * 34f * dt; }
-            peds[i][1] = Logic.clamp(peds[i][1], 40, Data.WORLD_H - 40);
-        }
-        // coins
-        for (int i = 0; i < coinX.length; i++) {
-            if (coinOn[i] && Logic.circleHit(pl[0], pl[1], r + 8, coinX[i], coinY[i], 16f)) {
-                coinOn[i] = false; coins++; coinsEarned++; sessionCoins++; score += 10;
-                sound.coin();
-                if (activeMission >= 0 && Data.MIS_TYPE[activeMission] == Data.M_COINS) coinsGot++;
-                placeCoin(i);
-            }
-        }
-        updateMission(dt);
-        if (health <= 0) { health = 0; gameOver = true; overReason = "যানবাহন ভেঙে গেছে! / Vehicle wrecked!"; sound.crash(); save(); }
-    }
-
-    private void crash(float awayX, float awayY, float pen) {
-        float dmg = Logic.crashDamage(pl[3]);
-        float d = (float) Math.sqrt(awayX * awayX + awayY * awayY);
-        if (d > 0.01f) { pl[0] += awayX / d * (pen + 2); pl[1] += awayY / d * (pen + 2); }
-        if (crashCd <= 0 && dmg > 0) {
-            health -= dmg; shake = 9f; crashCd = 0.7f; sound.crash();
-            toast("💥 ধাক্কা! / Crash! -" + (int) dmg + " HP");
-        }
-        pl[3] *= 0.32f;
-    }
-
-    private void startMission(int idx) {
-        activeMission = idx; phase = 0; targetIdx = 0; coinsGot = 0;
-        paused = false; gameOver = false; won = false; score = 0; sessionCoins = 0;
-        resetPlayer();
-        if (idx < 0) { state = ST_PLAY; toast("🆓 ফ্রি রোম / Free Roam — ঢাকা ঘুরো!"); return; }
-        timer = Data.MIS_TIME[idx];
-        int type = Data.MIS_TYPE[idx];
-        if (type == Data.M_PASSENGER || type == Data.M_DELIVERY) {
-            tx[0] = Data.PLACE_X[Data.MIS_FROM[idx]]; ty[0] = Data.PLACE_Y[Data.MIS_FROM[idx]];
-            tx[1] = Data.PLACE_X[Data.MIS_TO[idx]]; ty[1] = Data.PLACE_Y[Data.MIS_TO[idx]];
-            targetCount = 2;
-            // start near pickup so the mission is fair
-            pl[0] = tx[0] + 34; pl[1] = ty[0] + 260; camX = pl[0]; camY = pl[1];
-        } else if (type == Data.M_RACE) {
-            targetCount = Data.MIS_COUNT[idx];
-            float fx = Data.PLACE_X[Data.MIS_FROM[idx]], fy = Data.PLACE_Y[Data.MIS_FROM[idx]];
-            float gx = Data.PLACE_X[Data.MIS_TO[idx]], gy = Data.PLACE_Y[Data.MIS_TO[idx]];
-            for (int i = 0; i < targetCount; i++) {
-                float f = (i + 1f) / targetCount;
-                tx[i] = snapRoadX(fx + (gx - fx) * f + ((i % 2 == 0) ? 120 : -120));
-                ty[i] = fy + (gy - fy) * f;
-            }
-            pl[0] = fx + 34; pl[1] = fy + 200; camX = pl[0]; camY = pl[1];
-        } else {
-            coinsNeeded = Data.MIS_COUNT[idx]; targetCount = 0;
-        }
-        state = ST_PLAY;
-        toast("🎯 " + Data.MIS_NAME[idx]);
-    }
-
-    private float snapRoadX(float x) {
-        float best = ROAD_X[0];
-        for (float rx : ROAD_X) if (Math.abs(rx - x) < Math.abs(best - x)) best = rx;
-        return best;
-    }
-
-    private void updateMission(float dt) {
-        if (activeMission < 0) return;
-        timer -= dt;
-        if (Logic.timerExpired(timer)) {
-            gameOver = true; overReason = "⏰ সময় শেষ! / Time up!"; sound.crash(); save(); return;
-        }
-        int type = Data.MIS_TYPE[activeMission];
-        if (type == Data.M_COINS) {
-            if (coinsGot >= coinsNeeded) completeMission();
-            return;
-        }
-        if (targetIdx >= targetCount) return;
-        float dx = tx[targetIdx] - pl[0], dy = ty[targetIdx] - pl[1];
-        if (dx * dx + dy * dy < 62f * 62f) {
-            if (type == Data.M_PASSENGER && targetIdx == 0) { hasPassenger = true; toast("🧍 যাত্রী উঠেছে! গন্তব্যে যাও / Passenger aboard!"); sound.coin(); }
-            else if (type == Data.M_DELIVERY && targetIdx == 0) { toast("📦 পার্সেল পেয়েছো! পৌঁছে দাও / Parcel picked up!"); sound.coin(); }
-            else if (type == Data.M_RACE) { score += 50; toast("🏁 চেকপয়েন্ট " + (targetIdx + 1) + "/" + targetCount); sound.coin(); }
-            targetIdx++;
-            phase = targetIdx;
-            if (targetIdx >= targetCount) completeMission();
+    // ------------------------------------------------------------ touch
+    private RectF ctlRect(int ctl, int w, int h) {
+        float u = h / 720f;
+        switch (ctl) {
+            case 1: return new RectF(24 * u, h - 196 * u, 196 * u, h - 24 * u);          // steer left
+            case 2: return new RectF(216 * u, h - 196 * u, 388 * u, h - 24 * u);         // steer right
+            case 3: return new RectF(w - 432 * u, h - 210 * u, w - 330 * u, h - 30 * u); // gas
+            case 4: return new RectF(w - 540 * u, h - 180 * u, w - 446 * u, h - 30 * u); // brake
+            default: return new RectF(w - 432 * u, h - 330 * u, w - 330 * u, h - 226 * u); // horn
         }
     }
 
-    private void completeMission() {
-        int idx = activeMission;
-        lastReward = Logic.missionReward(Data.MIS_REWARD[idx], timer, Data.MIS_TIME[idx]);
-        lastStars = Logic.missionStars(timer, Data.MIS_TIME[idx], health);
-        coins += lastReward; coinsEarned += lastReward; xp += lastReward / 2 + 20;
-        score += lastReward;
-        if (lastStars == 3) diamonds += 1;
-        if (stars[idx] == 0) missionsDone++;
-        stars[idx] = Math.max(stars[idx], lastStars);
-        if (idx == missionUnlocked && missionUnlocked < Data.MISSION_COUNT - 1) missionUnlocked++;
-        hasPassenger = false; won = true;
-        sound.win(); sound.engine(0, false);
-        save();
-    }
-
-    // ================= drawing helpers =================
-    private void text(Canvas c, String s, float x, float y, float size, int color, Paint.Align align) {
-        tp.setTextSize(size); tp.setColor(color); tp.setTextAlign(align);
-        tp.setShadowLayer(3f, 0, 2f, 0xAA000000);
-        c.drawText(s, x, y, tp);
-        tp.setShadowLayer(0, 0, 0, 0);
-    }
-
-    private void bgGradient(Canvas c, int top, int bottom) {
-        p.setShader(new LinearGradient(0, 0, 0, H, top, bottom, Shader.TileMode.CLAMP));
-        c.drawRect(0, 0, W, H, p);
-        p.setShader(null);
-    }
-
-    private void register(int id, float x, float y, float w, float h) {
-        if (btnCount >= btnId.length) return;
-        btnId[btnCount] = id;
-        btnRect[btnCount].set(x, y, x + w, y + h);
-        btnCount++;
-    }
-
-    /** Big glossy button with press animation. Returns nothing; touch handled via id. */
-    private void button(Canvas c, int id, float x, float y, float w, float h, String label, int color, float textSize) {
-        register(id, x, y, w, h);
-        float s = (pressedId == id) ? 0.94f : 1f;
-        float cx = x + w / 2, cy = y + h / 2;
-        c.save(); c.translate(cx, cy); c.scale(s, s); c.translate(-cx, -cy);
-        rf.set(x, y + 5, x + w, y + h + 5);
-        p.setColor(0x66000000); c.drawRoundRect(rf, 22, 22, p);
-        rf.set(x, y, x + w, y + h);
-        p.setShader(new LinearGradient(0, y, 0, y + h, lighten(color), color, Shader.TileMode.CLAMP));
-        c.drawRoundRect(rf, 22, 22, p); p.setShader(null);
-        p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(3); p.setColor(0xCCFFFFFF);
-        c.drawRoundRect(rf, 22, 22, p); p.setStyle(Paint.Style.FILL);
-        text(c, label, cx, cy + textSize * 0.36f, textSize, Color.WHITE, Paint.Align.CENTER);
-        c.restore();
-    }
-
-    private int lighten(int color) {
-        int r = Math.min(255, Color.red(color) + 55), g = Math.min(255, Color.green(color) + 55),
-            b = Math.min(255, Color.blue(color) + 55);
-        return Color.rgb(r, g, b);
-    }
-
-    private void topBar(Canvas c) {
-        p.setColor(0xCC04140B); c.drawRect(0, 0, W, 64, p);
-        text(c, "🪙 " + coins, 18, 43, 30, 0xFFFFD54F, Paint.Align.LEFT);
-        text(c, "💎 " + diamonds, W * 0.34f, 43, 30, 0xFF80DEEA, Paint.Align.LEFT);
-        text(c, "⭐ Lv " + level(), W * 0.62f, 43, 30, Color.WHITE, Paint.Align.LEFT);
-        button(c, 7, W - 66, 8, 52, 48, sound.muted ? "🔇" : "🔊", 0xFF37474F, 26);
-    }
-
-    private void backBtn(Canvas c) { button(c, 6, 16, 78, 118, 52, "◀ Back", 0xFFC62828, 26); }
-
-    private void screenTitle(Canvas c, String s) {
-        text(c, s, W / 2f, 122, 44, Color.WHITE, Paint.Align.CENTER);
-    }
-
-    private void drawToast(Canvas c) {
-        if (toastT <= 0 || toast.length() == 0) return;
-        tp.setTextSize(27);
-        float w = tp.measureText(toast) + 44;
-        rf.set((W - w) / 2, H - 210, (W + w) / 2, H - 152);
-        p.setColor(0xE6111111); c.drawRoundRect(rf, 28, 28, p);
-        p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2); p.setColor(0xFF00C853);
-        c.drawRoundRect(rf, 28, 28, p); p.setStyle(Paint.Style.FILL);
-        text(c, toast, W / 2f, H - 172, 27, Color.WHITE, Paint.Align.CENTER);
-    }
-
-    /** Vehicle drawn pointing up (-Y), centred at 0,0. kind 0 rickshaw 1 CNG 2 moto 3 bus 4 car. */
-    private void drawVehicle(Canvas c, float x, float y, float angle, float scale, int kind, int color, boolean player) {
-        c.save(); c.translate(x, y); c.rotate((float) Math.toDegrees(angle)); c.scale(scale, scale);
-        p.setColor(0x55000000); rf.set(-20, -30, 24, 38); c.drawRoundRect(rf, 12, 12, p); // shadow
-        if (kind == 2) { // motorcycle
-            p.setColor(0xFF212121); rf.set(-5, -34, 5, -18); c.drawRoundRect(rf, 5, 5, p);
-            rf.set(-5, 16, 5, 32); c.drawRoundRect(rf, 5, 5, p);
-            p.setColor(color); rf.set(-8, -20, 8, 20); c.drawRoundRect(rf, 8, 8, p);
-            p.setColor(0xFF37474F); c.drawCircle(0, 2, 11, p);          // rider body
-            p.setColor(0xFFFFD54F); c.drawCircle(0, -8, 8.5f, p);       // helmet
-            p.setColor(0xFF212121); rf.set(-8, -13, 8, -7); c.drawRoundRect(rf, 3, 3, p);
-        } else if (kind == 0) { // rickshaw
-            p.setColor(0xFF212121);
-            c.drawCircle(-19, 22, 8, p); c.drawCircle(19, 22, 8, p); c.drawCircle(0, -30, 7, p);
-            p.setColor(color); rf.set(-22, 2, 22, 32); c.drawRoundRect(rf, 8, 8, p);   // seat bench
-            p.setColor(0xFFFF8F00); rf.set(-22, 2, 22, 14); c.drawRoundRect(rf, 6, 6, p);
-            p.setColor(0xFF00897B); rf.set(-23, 14, 23, 34); c.drawArc(rf, 0, 180, false, p); // canopy
-            p.setColor(0xFF6D4C41); c.drawCircle(0, -12, 9, p);         // driver
-            p.setColor(0xFF1565C0); rf.set(-9, -8, 9, 6); c.drawRoundRect(rf, 5, 5, p);
-            p.setColor(0xFF424242); rf.set(-2, -34, 2, -16); c.drawRect(rf, p);
-            p.setColor(0xFFFFEB3B); c.drawCircle(0, -36, 4, p);
-            if (hasPassenger && player) { p.setColor(0xFFE91E63); c.drawCircle(0, 16, 8, p); }
-        } else {
-            float hw = kind == 3 ? 24 : 20, hl = kind == 3 ? 44 : 34;
-            p.setColor(0xFF212121);
-            rf.set(-hw - 3, -hl + 8, -hw + 4, -hl + 24); c.drawRoundRect(rf, 3, 3, p);
-            rf.set(hw - 4, -hl + 8, hw + 3, -hl + 24); c.drawRoundRect(rf, 3, 3, p);
-            rf.set(-hw - 3, hl - 24, -hw + 4, hl - 8); c.drawRoundRect(rf, 3, 3, p);
-            rf.set(hw - 4, hl - 24, hw + 3, hl - 8); c.drawRoundRect(rf, 3, 3, p);
-            p.setColor(color); rf.set(-hw, -hl, hw, hl); c.drawRoundRect(rf, 12, 12, p);
-            p.setColor(0xFFB3E5FC);
-            if (kind == 3) { // bus windows
-                for (int i = 0; i < 5; i++) { rf.set(-hw + 4, -hl + 16 + i * 15, hw - 4, -hl + 26 + i * 15); c.drawRoundRect(rf, 3, 3, p); }
-                p.setColor(0xFFFFFFFF); rf.set(-hw, -6, hw, 2); c.drawRect(rf, p);
-            } else if (kind == 1) { // CNG cage
-                rf.set(-hw + 4, -hl + 6, hw - 4, -hl + 20); c.drawRoundRect(rf, 5, 5, p);
-                p.setColor(0xFF212121); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2.5f);
-                for (int i = -2; i <= 2; i++) c.drawLine(i * 8, -2, i * 8, hl - 6, p);
-                c.drawLine(-hw + 3, 12, hw - 3, 12, p);
-                p.setStyle(Paint.Style.FILL);
-                p.setColor(0xFFFFD54F); rf.set(-hw, hl - 8, hw, hl); c.drawRect(rf, p);
-            } else { // car
-                rf.set(-hw + 4, -hl + 10, hw - 4, -hl + 24); c.drawRoundRect(rf, 5, 5, p);
-                rf.set(-hw + 4, hl - 22, hw - 4, hl - 12); c.drawRoundRect(rf, 5, 5, p);
-                p.setColor(lighten(color)); rf.set(-hw + 5, -12, hw - 5, 12); c.drawRoundRect(rf, 8, 8, p);
-            }
-            p.setColor(0xFFFFF9C4); c.drawCircle(-hw + 6, -hl + 3, 4, p); c.drawCircle(hw - 6, -hl + 3, 4, p);
-            p.setColor(0xFFD32F2F); c.drawCircle(-hw + 6, hl - 3, 3.5f, p); c.drawCircle(hw - 6, hl - 3, 3.5f, p);
-        }
-        c.restore();
-        if (player) {
-            text(c, "MD", x, y - 52 * scale, 22 * scale, 0xFFFFD54F, Paint.Align.CENTER);
-            p.setColor(0xFF00C853);
-            path.reset(); path.moveTo(x - 9, y - 46 * scale); path.lineTo(x + 9, y - 46 * scale); path.lineTo(x, y - 34 * scale); path.close();
-            c.drawPath(path, p);
+    private void refreshControls() {
+        ctlLeft = ctlRight = ctlGas = ctlBrake = false;
+        for (int c : pointerCtl) {
+            if (c == 1) ctlLeft = true;
+            if (c == 2) ctlRight = true;
+            if (c == 3) ctlGas = true;
+            if (c == 4) ctlBrake = true;
         }
     }
 
-    // ================= screens =================
-    private void drawGame(Canvas c) {
-        btnCount = 0;
-        switch (state) {
-            case ST_MENU: drawMenu(c); break;
-            case ST_PLAY: drawPlay(c); break;
-            case ST_MISSIONS: drawMissions(c); break;
-            case ST_GARAGE: drawGarage(c); break;
-            case ST_BADGES: drawBadges(c); break;
-            case ST_MAP: drawMap(c); break;
-        }
-        drawToast(c);
-    }
-
-    private void drawMenu(Canvas c) {
-        bgGradient(c, 0xFF0B3D2E, 0xFF04140B);
-        // skyline
-        float base = H * 0.47f;
-        for (int i = 0; i < 9; i++) {
-            float bw2 = W / 8f, bh2 = 90 + ((i * 137) % 170);
-            p.setColor(i % 2 == 0 ? 0xFF14532D : 0xFF1B5E20);
-            c.drawRect(i * bw2 - 10, base - bh2, i * bw2 + bw2 - 16, base, p);
-            p.setColor(0xFFFFF59D);
-            for (int wy = 0; wy < 4; wy++) for (int wx = 0; wx < 2; wx++)
-                if ((i + wy + wx) % 3 != 0) c.drawRect(i * bw2 + 6 + wx * 22, base - bh2 + 14 + wy * 34, i * bw2 + 18 + wx * 22, base - bh2 + 26 + wy * 34, p);
-        }
-        // metro line + train
-        p.setColor(0xFF90A4AE); c.drawRect(0, base - 150, W, base - 142, p);
-        for (int i = 0; i < 5; i++) c.drawRect(30 + i * (W / 4f), base - 142, 42 + i * (W / 4f), base, p);
-        float trainX = ((time * 90) % (W + 320)) - 320;
-        p.setColor(0xFF00C853); rf.set(trainX, base - 188, trainX + 280, base - 150); c.drawRoundRect(rf, 14, 14, p);
-        p.setColor(0xFFB3E5FC);
-        for (int i = 0; i < 5; i++) c.drawRect(trainX + 14 + i * 54, base - 180, trainX + 52 + i * 54, base - 162, p);
-        p.setColor(0xFFD32F2F); c.drawRect(trainX, base - 160, trainX + 280, base - 152, p);
-        // road
-        p.setColor(0xFF263238); c.drawRect(0, base, W, H, p);
-        p.setColor(0xFFFFF59D);
-        for (int i = 0; i < 8; i++) c.drawRect(W / 2f - 5, base + 16 + i * 58, W / 2f + 5, base + 46 + i * 58, p);
-        // hero: big rickshaw + MD character
-        float bob = (float) Math.sin(time * 3) * 5;
-        drawVehicle(c, W * 0.30f, base + 120 + bob, -0.5f, 2.1f, 0, 0xFF00C853, false);
-        float hx = W * 0.72f, hy = base + 96 + bob;
-        p.setColor(0xFF1565C0); rf.set(hx - 26, hy, hx + 26, hy + 74); c.drawRoundRect(rf, 16, 16, p); // body
-        p.setColor(0xFFFFCC80); c.drawCircle(hx, hy - 26, 27, p);                                        // head
-        p.setColor(0xFF212121); rf.set(hx - 27, hy - 54, hx + 27, hy - 30); c.drawArc(rf, 180, 180, false, p); // hair
-        p.setColor(0xFF00C853); rf.set(hx - 30, hy - 58, hx + 30, hy - 42); c.drawRoundRect(rf, 10, 10, p);    // cap
-        p.setColor(0xFF212121); c.drawCircle(hx - 10, hy - 26, 3.5f, p); c.drawCircle(hx + 10, hy - 26, 3.5f, p);
-        p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(4); p.setColor(0xFF6D4C41);
-        c.drawArc(hx - 12, hy - 24, hx + 12, hy - 6, 15, 150, false, p); p.setStyle(Paint.Style.FILL);
-        float wave = (float) Math.sin(time * 6) * 14;
-        p.setColor(0xFFFFCC80); c.drawCircle(hx + 44, hy - 34 + wave, 12, p); // waving hand
-        p.setColor(0xFF1565C0); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(15);
-        c.drawLine(hx + 22, hy + 16, hx + 42, hy - 26 + wave, p); p.setStyle(Paint.Style.FILL);
-        text(c, "MD", hx, hy + 46, 30, Color.WHITE, Paint.Align.CENTER);
-
-        topBar(c);
-        // title
-        float pulse = 1f + (float) Math.sin(time * 2.4) * 0.02f;
-        c.save(); c.translate(W / 2f, 168); c.scale(pulse, pulse); c.translate(-W / 2f, -168);
-        text(c, "BDXY", W / 2f - 78, 190, 104, 0xFF00E676, Paint.Align.CENTER);
-        text(c, "1", W / 2f + 108, 190, 104, 0xFFFF1744, Paint.Align.CENTER);
-        c.restore();
-        text(c, "ঢাকা শহরের গেম 🇧🇩 Dhaka City Game", W / 2f, 238, 32, 0xFFFFF59D, Paint.Align.CENTER);
-        text(c, Logic.titleForLevel(level()), W / 2f, 278, 28, Color.WHITE, Paint.Align.CENTER);
-
-        float bw3 = Math.min(W * 0.78f, 520), bx3 = (W - bw3) / 2, y = H * 0.64f;
-        button(c, 1, bx3, y, bw3, 92, "▶  PLAY / খেলো", 0xFF00C853, 44);
-        float hw2 = (bw3 - 18) / 2;
-        button(c, 2, bx3, y + 112, hw2, 76, "🎯 MISSIONS", 0xFFEF6C00, 30);
-        button(c, 3, bx3 + hw2 + 18, y + 112, hw2, 76, "🚗 GARAGE", 0xFF1565C0, 30);
-        button(c, 4, bx3, y + 206, hw2, 76, "🏅 BADGES", 0xFF6A1B9A, 30);
-        button(c, 5, bx3 + hw2 + 18, y + 206, hw2, 76, "🗺 MAP", 0xFF00838F, 30);
-        text(c, "v1.0 • ঢাকা প্রথমে, পরে সারা বাংলাদেশ", W / 2f, H - 26, 24, 0xFFB0BEC5, Paint.Align.CENTER);
-    }
-
-    private void drawMissions(Canvas c) {
-        bgGradient(c, 0xFF102A1E, 0xFF04140B);
-        topBar(c); backBtn(c); screenTitle(c, "🎯 মিশন / Missions");
-        button(c, 406, W - 236, 78, 220, 52, "🆓 Free Roam", 0xFF00C853, 26);
-        float cw = (W - 48) / 2f, ch = (H - 190) / 6f - 12;
-        String[] icons = {"🧍", "📦", "🏁", "🪙"};
-        for (int i = 0; i < Data.MISSION_COUNT; i++) {
-            float x = 16 + (i % 2) * (cw + 16), y = 152 + (i / 2) * (ch + 12);
-            boolean locked = i > missionUnlocked;
-            rf.set(x, y, x + cw, y + ch);
-            p.setColor(locked ? 0xFF37474F : 0xFF1B4332); c.drawRoundRect(rf, 18, 18, p);
-            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2.5f);
-            p.setColor(locked ? 0xFF607D8B : 0xFF00C853); c.drawRoundRect(rf, 18, 18, p);
-            p.setStyle(Paint.Style.FILL);
-            if (!locked) register(100 + i, x, y, cw, ch);
-            float s = (pressedId == 100 + i) ? 0.96f : 1f;
-            c.save(); c.translate(x + cw / 2, y + ch / 2); c.scale(s, s); c.translate(-x - cw / 2, -y - ch / 2);
-            text(c, (i + 1) + ". " + icons[Data.MIS_TYPE[i]], x + 14, y + 36, 28, Color.WHITE, Paint.Align.LEFT);
-            float nfs = Math.min(23f, (cw - 24) / (Data.MIS_NAME[i].length() * 0.52f));
-            text(c, Data.MIS_NAME[i], x + 14, y + 70, nfs, locked ? 0xFFB0BEC5 : 0xFFFFF59D, Paint.Align.LEFT);
-            if (locked) text(c, "🔒 আগের মিশন শেষ করো", x + 14, y + ch - 16, 23, 0xFFCFD8DC, Paint.Align.LEFT);
-            else {
-                String st = "";
-                for (int k = 0; k < 3; k++) st += k < stars[i] ? "★" : "☆";
-                text(c, st + "  🪙" + Data.MIS_REWARD[i] + "  ⏱" + (int) Data.MIS_TIME[i] + "s",
-                        x + 14, y + ch - 16, 25, 0xFFFFD54F, Paint.Align.LEFT);
-            }
-            c.restore();
-        }
-    }
-
-    private void drawGarage(Canvas c) {
-        bgGradient(c, 0xFF14213D, 0xFF050A18);
-        topBar(c); backBtn(c); screenTitle(c, "🚗 গ্যারেজ / Garage");
-        float rh = (H - 230) / 5f;
-        for (int i = 0; i < 5; i++) {
-            float y = 152 + i * rh;
-            boolean owned = (ownedMask & (1 << i)) != 0;
-            rf.set(16, y, W - 16, y + rh - 14);
-            p.setColor(i == vehicle ? 0xFF1B4332 : 0xFF1E2A3A); c.drawRoundRect(rf, 20, 20, p);
-            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(i == vehicle ? 4 : 2);
-            p.setColor(i == vehicle ? 0xFF00E676 : 0xFF455A64); c.drawRoundRect(rf, 20, 20, p);
-            p.setStyle(Paint.Style.FILL);
-            int col = i == vehicle ? PAINTS[paintIdx % PAINTS.length] : Data.VEH_COLOR[i];
-            drawVehicle(c, 96, y + rh / 2 - 6, 0.35f, i == 3 ? 1.15f : 1.35f, i, col, false);
-            text(c, Data.VEH_BN[i] + " / " + Data.VEH_NAME[i], 176, y + 44, 28, Color.WHITE, Paint.Align.LEFT);
-            // stat bars
-            statBar(c, 176, y + 62, "Speed", Data.VEH_SPEED[i] / 500f);
-            statBar(c, 176, y + 94, "Handle", Data.VEH_HANDLING[i] / 3.4f);
-            String label; int bc;
-            if (i == vehicle) { label = "✅ Selected"; bc = 0xFF00C853; }
-            else if (owned) { label = "Select / নাও"; bc = 0xFF1565C0; }
-            else { label = "🪙 " + Data.VEH_COST[i]; bc = coins >= Data.VEH_COST[i] ? 0xFFEF6C00 : 0xFF616161; }
-            button(c, 200 + i, W - 226, y + rh / 2 - 36, 196, 64, label, bc, 27);
-        }
-        button(c, 210, W / 2f - 190, H - 76, 380, 58, "🎨 রং বদলাও / Change Paint", 0xFF6A1B9A, 27);
-    }
-
-    private void statBar(Canvas c, float x, float y, String label, float frac) {
-        text(c, label, x, y + 20, 22, 0xFFB0BEC5, Paint.Align.LEFT);
-        rf.set(x + 104, y + 2, x + 104 + 190, y + 20);
-        p.setColor(0xFF37474F); c.drawRoundRect(rf, 8, 8, p);
-        rf.set(x + 104, y + 2, x + 104 + 190 * Logic.clamp(frac, 0, 1), y + 20);
-        p.setColor(0xFF00E676); c.drawRoundRect(rf, 8, 8, p);
-    }
-
-    private void drawBadges(Canvas c) {
-        bgGradient(c, 0xFF1A1033, 0xFF07061A);
-        topBar(c); backBtn(c); screenTitle(c, "🏅 ব্যাজ / Badges");
-        // profile card
-        rf.set(16, 148, W - 16, 300);
-        p.setColor(0xFF241447); c.drawRoundRect(rf, 24, 24, p);
-        p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(3); p.setColor(0xFFFFD54F);
-        c.drawRoundRect(rf, 24, 24, p); p.setStyle(Paint.Style.FILL);
-        p.setColor(0xFF00C853); c.drawCircle(96, 224, 56, p);
-        p.setColor(0xFFFFCC80); c.drawCircle(96, 208, 30, p);
-        p.setColor(0xFF1565C0); rf.set(66, 236, 126, 272); c.drawRoundRect(rf, 14, 14, p);
-        text(c, "MD", 176, 196, 46, Color.WHITE, Paint.Align.LEFT);
-        text(c, Logic.titleForLevel(level()) + " • Lv " + level(), 176, 234, 27, 0xFFFFD54F, Paint.Align.LEFT);
-        rf.set(176, 250, W - 44, 272); p.setColor(0xFF37474F); c.drawRoundRect(rf, 10, 10, p);
-        rf.set(176, 250, 176 + (W - 220) * (Logic.xpIntoLevel(xp) / 300f), 272);
-        p.setColor(0xFF00E676); c.drawRoundRect(rf, 10, 10, p);
-        text(c, "XP " + Logic.xpIntoLevel(xp) + "/300 • 🎯" + missionsDone + " • ⭐" + totalStars()
-                + " • 🛣" + (int) distanceM + "m", 176, 296, 23, 0xFFCFD8DC, Paint.Align.LEFT);
-
-        float cw = (W - 64) / 3f, ch = (H - 470) / 4f;
-        for (int i = 0; i < Data.BADGE_COUNT; i++) {
-            float x = 16 + (i % 3) * (cw + 16), y = 318 + (i / 3) * (ch + 10);
-            boolean un = Logic.badgeUnlocked(Data.BADGE_KIND[i], Data.BADGE_NEED[i], missionsDone,
-                    coinsEarned, distanceM, level(), vehiclesOwned(), totalStars());
-            boolean claimed = (claimedMask & (1 << i)) != 0;
-            rf.set(x, y, x + cw, y + ch);
-            p.setColor(un ? 0xFF2A1B4D : 0xFF263238); c.drawRoundRect(rf, 18, 18, p);
-            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2.5f);
-            p.setColor(un ? 0xFFFFD54F : 0xFF546E7A); c.drawRoundRect(rf, 18, 18, p);
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(un ? Data.BADGE_COLOR[i] : 0xFF455A64);
-            c.drawCircle(x + cw / 2, y + 52, 36, p);
-            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(3); p.setColor(un ? 0xFFFFD54F : 0xFF78909C);
-            c.drawCircle(x + cw / 2, y + 52, 36, p); p.setStyle(Paint.Style.FILL);
-            text(c, un ? Data.BADGE_ICON[i] : "🔒", x + cw / 2, y + 66, 36, Color.WHITE, Paint.Align.CENTER);
-            text(c, Data.BADGE_NAME[i], x + cw / 2, y + 116, 24, un ? Color.WHITE : 0xFF90A4AE, Paint.Align.CENTER);
-            if (un && !claimed) button(c, 300 + i, x + 14, y + ch - 52, cw - 28, 44, "Claim 🪙" + Data.BADGE_CLAIM_COINS, 0xFFEF6C00, 23);
-            else text(c, claimed ? "✅ Claimed" : Data.BADGE_HOW[i], x + cw / 2, y + ch - 20, 19,
-                    claimed ? 0xFF00E676 : 0xFFB0BEC5, Paint.Align.CENTER);
-        }
-        text(c, "ℹ️ ব্যাজ শুধু গেমের ভিতরে — আসল সোশ্যাল মিডিয়া ব্যাজ নয় / In-game badges only",
-                W / 2f, H - 22, 22, 0xFFB0BEC5, Paint.Align.CENTER);
-    }
-
-    private void drawMap(Canvas c) {
-        bgGradient(c, 0xFF06281E, 0xFF03130D);
-        topBar(c); backBtn(c); screenTitle(c, "🗺 বাংলাদেশ / Bangladesh Map");
-        // stylised Bangladesh outline (normalised points)
-        float[] px = {0.30f, 0.38f, 0.44f, 0.52f, 0.60f, 0.72f, 0.88f, 0.94f, 0.90f, 0.84f, 0.88f,
-                      0.80f, 0.72f, 0.62f, 0.56f, 0.48f, 0.40f, 0.30f, 0.20f, 0.14f, 0.18f, 0.24f};
-        float[] py = {0.06f, 0.10f, 0.20f, 0.16f, 0.24f, 0.24f, 0.30f, 0.42f, 0.52f, 0.62f, 0.78f,
-                      0.92f, 0.84f, 0.82f, 0.90f, 0.84f, 0.88f, 0.80f, 0.66f, 0.50f, 0.32f, 0.16f};
-        float mx = 30, my = 160, mw = W - 60, mh = H * 0.52f;
-        path.reset();
-        for (int i = 0; i < px.length; i++) {
-            float X = mx + px[i] * mw, Y = my + py[i] * mh;
-            if (i == 0) path.moveTo(X, Y); else path.lineTo(X, Y);
-        }
-        path.close();
-        p.setColor(0xFF14532D); c.drawPath(path, p);
-        p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(4); p.setColor(0xFF00E676);
-        c.drawPath(path, p); p.setStyle(Paint.Style.FILL);
-        // red disc like the flag, behind Dhaka
-        p.setColor(0x66F44336);
-        c.drawCircle(mx + 0.46f * mw, my + 0.50f * mh, mw * 0.16f, p);
-        for (int i = 0; i < Data.DIV_NAME.length; i++) {
-            float X = mx + Data.DIV_X[i] * mw, Y = my + Data.DIV_Y[i] * mh;
-            boolean open = i == 0;
-            float pulse = open ? 1f + (float) Math.sin(time * 4) * 0.18f : 1f;
-            p.setColor(open ? 0xFF00E676 : 0xFF607D8B);
-            c.drawCircle(X, Y, 17 * pulse, p);
-            text(c, open ? "★" : "🔒", X, Y + 9, 24, Color.WHITE, Paint.Align.CENTER);
-            text(c, Data.DIV_NAME[i], X, Y + 44, 24, open ? 0xFFFFF59D : 0xFFB0BEC5, Paint.Align.CENTER);
-        }
-        float ly = my + mh + 34;
-        button(c, 1, W / 2f - 210, ly, 420, 78, "▶ ঢাকায় খেলো / Play Dhaka", 0xFF00C853, 32);
-        text(c, "🔒 চট্টগ্রাম • খুলনা • রাজশাহী • সিলেট", W / 2f, ly + 128, 27, 0xFFCFD8DC, Paint.Align.CENTER);
-        text(c, "বরিশাল • রংপুর • ময়মনসিংহ — Coming Soon / শীঘ্রই আসছে", W / 2f, ly + 166, 27, 0xFFCFD8DC, Paint.Align.CENTER);
-        text(c, "আগে ঢাকা, পরে সারা বাংলাদেশ! 🇧🇩", W / 2f, ly + 210, 28, 0xFFFFD54F, Paint.Align.CENTER);
-    }
-
-    // ================= gameplay rendering =================
-    private void drawPlay(Canvas c) {
-        float shX = shake > 0 ? (rng.nextFloat() - 0.5f) * shake : 0;
-        float shY = shake > 0 ? (rng.nextFloat() - 0.5f) * shake : 0;
-        float ox = W / 2f - camX + shX, oy = H / 2f - camY + shY;
-        float vx0 = camX - W / 2f - 80, vx1 = camX + W / 2f + 80;
-        float vy0 = camY - H / 2f - 80, vy1 = camY + H / 2f + 80;
-
-        p.setColor(0xFF2E7D32); c.drawRect(0, 0, W, H, p); // ground
-        // Hatirjheel lake
-        rf.set(1720 - 430 + ox, 1250 - 320 + oy, 1720 + 430 + ox, 1250 + 320 + oy);
-        p.setColor(0xFF0288D1); c.drawOval(rf, p);
-        p.setColor(0xFF4FC3F7); rf.inset(26, 26); c.drawOval(rf, p);
-        text(c, "হাতিরঝিল লেক", 1720 + ox, 1250 + oy, 34, Color.WHITE, Paint.Align.CENTER);
-
-        // roads
-        p.setColor(0xFF37474F);
-        for (float rx : ROAD_X) if (rx > vx0 - ROAD_W && rx < vx1 + ROAD_W)
-            c.drawRect(rx - ROAD_W / 2 + ox, oy, rx + ROAD_W / 2 + ox, Data.WORLD_H + oy, p);
-        for (float ry : ROAD_Y) if (ry > vy0 - ROAD_W && ry < vy1 + ROAD_W)
-            c.drawRect(ox, ry - ROAD_W / 2 + oy, Data.WORLD_W + ox, ry + ROAD_W / 2 + oy, p);
-        // lane dashes
-        p.setColor(0xFFFFF59D);
-        for (float rx : ROAD_X) {
-            if (rx < vx0 - ROAD_W || rx > vx1 + ROAD_W) continue;
-            for (float y = Math.max(0, vy0); y < Math.min(Data.WORLD_H, vy1); y += 64)
-                c.drawRect(rx - 3 + ox, y + oy, rx + 3 + ox, y + 34 + oy, p);
-        }
-        for (float ry : ROAD_Y) {
-            if (ry < vy0 - ROAD_W || ry > vy1 + ROAD_W) continue;
-            for (float x = Math.max(0, vx0); x < Math.min(Data.WORLD_W, vx1); x += 64)
-                c.drawRect(x + ox, ry - 3 + oy, x + 34 + ox, ry + 3 + oy, p);
-        }
-        // metro line (diagonal elevated)
-        p.setColor(0xFF90A4AE); p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(13);
-        c.drawLine(120 + ox, 320 + oy, 2480 + ox, 2620 + oy, p);
-        p.setStrokeWidth(4); p.setColor(0xFFECEFF1);
-        c.drawLine(120 + ox, 314 + oy, 2480 + ox, 2614 + oy, p);
-        c.drawLine(120 + ox, 326 + oy, 2480 + ox, 2626 + oy, p);
-        p.setStyle(Paint.Style.FILL); p.setColor(0xFF78909C);
-        for (int i = 0; i <= 12; i++) {
-            float X = 120 + (2480 - 120) * i / 12f + ox, Y = 320 + (2620 - 320) * i / 12f + oy;
-            if (X > -40 && X < W + 40 && Y > -40 && Y < H + 40) c.drawCircle(X, Y, 11, p);
-        }
-        float mf = (time * 0.045f) % 1f;
-        float mtx = 120 + (2480 - 120) * mf + ox, mty = 320 + (2620 - 320) * mf + oy;
-        if (mtx > -160 && mtx < W + 160 && mty > -80 && mty < H + 80) {
-            c.save(); c.translate(mtx, mty); c.rotate(44.3f);
-            p.setColor(0xFF00C853); rf.set(-95, -17, 95, 17); c.drawRoundRect(rf, 14, 14, p);
-            p.setColor(0xFFB3E5FC);
-            for (int i = 0; i < 4; i++) c.drawRect(-80 + i * 44, -10, -48 + i * 44, 4, p);
-            p.setColor(0xFFD32F2F); c.drawRect(-95, 8, 95, 14, p);
-            c.restore();
-        }
-        // buildings with pseudo-3D roofs + shop signs
-        for (int i = 0; i < bCount; i++) {
-            if (bx[i] + bw[i] < vx0 || bx[i] > vx1 || by[i] + bh[i] < vy0 || by[i] > vy1) continue;
-            float X = bx[i] + ox, Y = by[i] + oy;
-            p.setColor(0x55000000); c.drawRect(X + 12, Y + 14, X + bw[i] + 12, Y + bh[i] + 14, p);
-            p.setColor(darken(bcol[i])); c.drawRect(X, Y + bh[i] - 16, X + bw[i], Y + bh[i], p);
-            p.setColor(bcol[i]); c.drawRect(X, Y, X + bw[i], Y + bh[i] - 14, p);
-            p.setColor(0xFFECEFF1);
-            for (int wy = 0; wy < 3; wy++) for (int wx = 0; wx < 3; wx++)
-                c.drawRect(X + 12 + wx * (bw[i] - 24) / 3f, Y + 12 + wy * (bh[i] - 50) / 3f,
-                        X + 26 + wx * (bw[i] - 24) / 3f, Y + 26 + wy * (bh[i] - 50) / 3f, p);
-            rf.set(X + 4, Y + bh[i] - 44, X + bw[i] - 4, Y + bh[i] - 16);
-            p.setColor(0xFFC62828); c.drawRoundRect(rf, 6, 6, p);
-            text(c, SHOPS[bsign[i]], X + bw[i] / 2, Y + bh[i] - 24, 21, Color.WHITE, Paint.Align.CENTER);
-        }
-        // place sign boards
-        for (int i = 0; i < Data.PLACE_BN.length; i++) {
-            float X = Data.PLACE_X[i] + ox, Y = Data.PLACE_Y[i] + oy;
-            if (X < -180 || X > W + 180 || Y < -80 || Y > H + 80) continue;
-            rf.set(X - 96, Y - 128, X + 96, Y - 74);
-            p.setColor(0xFF00695C); c.drawRoundRect(rf, 12, 12, p);
-            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(3); p.setColor(Color.WHITE);
-            c.drawRoundRect(rf, 12, 12, p); p.setStyle(Paint.Style.FILL);
-            text(c, Data.PLACE_BN[i], X, Y - 94, 30, Color.WHITE, Paint.Align.CENTER);
-            text(c, Data.PLACE_EN[i], X, Y - 78, 19, 0xFFB2DFDB, Paint.Align.CENTER);
-            p.setColor(0xFF455A64); c.drawRect(X - 4, Y - 74, X + 4, Y - 30, p);
-        }
-        // trees
-        for (int i = 0; i < treeCount; i++) {
-            float X = treeX[i] + ox, Y = treeY[i] + oy;
-            if (X < -50 || X > W + 50 || Y < -50 || Y > H + 50) continue;
-            p.setColor(0xFF5D4037); c.drawRect(X - 4, Y, X + 4, Y + 16, p);
-            p.setColor(0xFF1B5E20); c.drawCircle(X, Y - 8, 24, p);
-            p.setColor(0xFF2E7D32); c.drawCircle(X - 8, Y - 16, 16, p);
-            p.setColor(0xFF43A047); c.drawCircle(X + 9, Y - 14, 13, p);
-        }
-        // coins
-        for (int i = 0; i < coinX.length; i++) {
-            if (!coinOn[i]) continue;
-            float X = coinX[i] + ox, Y = coinY[i] + oy;
-            if (X < -40 || X > W + 40 || Y < -40 || Y > H + 40) continue;
-            float sq = Math.abs((float) Math.sin(time * 4 + i)) * 0.7f + 0.3f;
-            p.setColor(0xFFFFC107); rf.set(X - 15 * sq, Y - 15, X + 15 * sq, Y + 15); c.drawOval(rf, p);
-            p.setColor(0xFFFF8F00); rf.set(X - 10 * sq, Y - 10, X + 10 * sq, Y + 10); c.drawOval(rf, p);
-            text(c, "৳", X, Y + 7, 18, 0xFFFFF8E1, Paint.Align.CENTER);
-        }
-        // target beacon
-        if (activeMission >= 0 && Data.MIS_TYPE[activeMission] != Data.M_COINS && targetIdx < targetCount) {
-            float X = tx[targetIdx] + ox, Y = ty[targetIdx] + oy;
-            float pulse = 1f + (float) Math.sin(time * 5) * 0.2f;
-            p.setColor(0x55FFEB3B); c.drawRect(X - 26, Y - 190, X + 26, Y, p);
-            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(6); p.setColor(0xFFFFEB3B);
-            c.drawCircle(X, Y, 46 * pulse, p); p.setStyle(Paint.Style.FILL);
-            text(c, targetIcon(), X, Y - 196, 52, Color.WHITE, Paint.Align.CENTER);
-            if (Data.MIS_TYPE[activeMission] == Data.M_PASSENGER && targetIdx == 0) {
-                p.setColor(0xFFE91E63); c.drawCircle(X, Y + 8, 13, p);
-                p.setColor(0xFFFFCC80); c.drawCircle(X, Y - 14, 10, p);
-            }
-        }
-        // pedestrians
-        for (int i = 0; i < peds.length; i++) {
-            float X = peds[i][0] + ox, Y = peds[i][1] + oy;
-            if (X < -30 || X > W + 30 || Y < -30 || Y > H + 30) continue;
-            p.setColor(PAINTS[(int) peds[i][4]]); c.drawCircle(X, Y + 6, 10, p);
-            p.setColor(0xFFFFCC80); c.drawCircle(X, Y - 8, 7.5f, p);
-        }
-        // traffic
-        for (int i = 0; i < traffic.length; i++) {
-            float X = traffic[i][0] + ox, Y = traffic[i][1] + oy;
-            if (X < -90 || X > W + 90 || Y < -90 || Y > H + 90) continue;
-            boolean vert = traffic[i][7] == 1;
-            float ang = vert ? (traffic[i][4] > 0 ? (float) Math.PI : 0f)
-                             : (traffic[i][4] > 0 ? (float) Math.PI / 2 : -(float) Math.PI / 2);
-            drawVehicle(c, X, Y, ang, 1f, (int) traffic[i][5], PAINTS[(int) traffic[i][6]], false);
-        }
-        // player
-        drawVehicle(c, pl[0] + ox, pl[1] + oy, pl[2], 1.12f, vehicle, PAINTS[paintIdx % PAINTS.length], true);
-
-        drawHud(c);
-        if (paused) drawPause(c);
-        else if (gameOver) drawOver(c, false);
-        else if (won) drawOver(c, true);
-    }
-
-    private int darken(int color) {
-        return Color.rgb((int) (Color.red(color) * 0.62f), (int) (Color.green(color) * 0.62f),
-                (int) (Color.blue(color) * 0.62f));
-    }
-
-    private String targetIcon() {
-        int t = Data.MIS_TYPE[activeMission];
-        if (t == Data.M_PASSENGER) return targetIdx == 0 ? "🧍" : "🏁";
-        if (t == Data.M_DELIVERY) return targetIdx == 0 ? "📦" : "🏠";
-        return "🏁";
-    }
-
-    private String objective() {
-        if (activeMission < 0) return "🆓 ফ্রি রোম / Free Roam";
-        int t = Data.MIS_TYPE[activeMission];
-        if (t == Data.M_COINS) return "🪙 কয়েন / Coins: " + coinsGot + "/" + coinsNeeded;
-        String dest = "";
-        if (t == Data.M_PASSENGER) dest = targetIdx == 0 ? "🧍 যাত্রী তোলো / Pick up" : "🏁 যাত্রী পৌঁছে দাও / Drop off";
-        else if (t == Data.M_DELIVERY) dest = targetIdx == 0 ? "📦 পার্সেল নাও / Pick up" : "🏠 পার্সেল দাও / Deliver";
-        else dest = "🏁 চেকপয়েন্ট " + (targetIdx + 1) + "/" + targetCount;
-        if (targetIdx < targetCount) {
-            float d = (float) Math.hypot(tx[targetIdx] - pl[0], ty[targetIdx] - pl[1]) / 10f;
-            dest += " • " + (int) d + "m";
-        }
-        return dest;
-    }
-
-    private void drawHud(Canvas c) {
-        p.setColor(0xB304140B); c.drawRect(0, 0, W, 64, p);
-        text(c, "🪙 " + coins, 16, 43, 30, 0xFFFFD54F, Paint.Align.LEFT);
-        text(c, "🏆 " + score, W * 0.30f, 43, 30, Color.WHITE, Paint.Align.LEFT);
-        if (activeMission >= 0)
-            text(c, "⏱ " + Math.max(0, (int) Math.ceil(timer)), W * 0.50f, 43, 32,
-                    timer < 12 ? 0xFFFF5252 : Color.WHITE, Paint.Align.LEFT);
-        // health bar
-        rf.set(W - 252, 18, W - 140, 44); p.setColor(0xFF37474F); c.drawRoundRect(rf, 10, 10, p);
-        rf.set(W - 252, 18, W - 252 + 112 * Logic.clamp(health / 100f, 0, 1), 44);
-        p.setColor(health > 45 ? 0xFF00E676 : 0xFFFF1744); c.drawRoundRect(rf, 10, 10, p);
-        text(c, "❤", W - 246, 41, 22, Color.WHITE, Paint.Align.LEFT);
-        button(c, 400, W - 124, 8, 52, 48, "⏸", 0xFF37474F, 26);
-        button(c, 7, W - 64, 8, 52, 48, sound.muted ? "🔇" : "🔊", 0xFF37474F, 26);
-        // objective banner
-        rf.set(14, 74, W - 150, 122); p.setColor(0xAA04140B); c.drawRoundRect(rf, 16, 16, p);
-        text(c, objective(), 28, 107, 25, 0xFFFFF59D, Paint.Align.LEFT);
-        // speed
-        text(c, Math.abs((int) (pl[3] * 0.36f)) + " km/h", W - 24, 160, 28, Color.WHITE, Paint.Align.RIGHT);
-        drawMinimap(c);
-        // direction arrow to target
-        if (activeMission >= 0 && Data.MIS_TYPE[activeMission] != Data.M_COINS && targetIdx < targetCount
-                && !paused && !gameOver && !won) {
-            float ang = (float) Math.atan2(tx[targetIdx] - pl[0], -(ty[targetIdx] - pl[1]));
-            float ax = W / 2f, ay = 190;
-            c.save(); c.translate(ax, ay); c.rotate((float) Math.toDegrees(ang));
-            p.setColor(0xFFFFEB3B);
-            path.reset(); path.moveTo(0, -34); path.lineTo(20, 16); path.lineTo(0, 4); path.lineTo(-20, 16); path.close();
-            c.drawPath(path, p); c.restore();
-            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(3); p.setColor(0x88FFFFFF);
-            c.drawCircle(ax, ay, 44, p); p.setStyle(Paint.Style.FILL);
-        }
-        if (!paused && !gameOver && !won) drawControls(c);
-    }
-
-    private void drawMinimap(Canvas c) {
-        float mw = 122, mh = mw * Data.WORLD_H / Data.WORLD_W;
-        float x = W - mw - 14, y = 176;
-        rf.set(x - 4, y - 4, x + mw + 4, y + mh + 4);
-        p.setColor(0xCC04140B); c.drawRoundRect(rf, 12, 12, p);
-        p.setColor(0xFF1B5E20); c.drawRect(x, y, x + mw, y + mh, p);
-        p.setColor(0xFF90A4AE);
-        for (float rx : ROAD_X) c.drawRect(x + rx / Data.WORLD_W * mw - 1.5f, y, x + rx / Data.WORLD_W * mw + 1.5f, y + mh, p);
-        for (float ry : ROAD_Y) c.drawRect(x, y + ry / Data.WORLD_H * mh - 1.5f, x + mw, y + ry / Data.WORLD_H * mh + 1.5f, p);
-        p.setColor(0xFF0288D1);
-        c.drawOval(x + (1720 - 430) / Data.WORLD_W * mw, y + (1250 - 320) / Data.WORLD_H * mh,
-                x + (1720 + 430) / Data.WORLD_W * mw, y + (1250 + 320) / Data.WORLD_H * mh, p);
-        if (activeMission >= 0 && targetIdx < targetCount) {
-            p.setColor(0xFFFFEB3B);
-            c.drawCircle(x + tx[targetIdx] / Data.WORLD_W * mw, y + ty[targetIdx] / Data.WORLD_H * mh, 6, p);
-        }
-        p.setColor(0xFFFF1744);
-        c.drawCircle(x + pl[0] / Data.WORLD_W * mw, y + pl[1] / Data.WORLD_H * mh, 6, p);
-        p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(2.5f); p.setColor(Color.WHITE);
-        c.drawCircle(x + pl[0] / Data.WORLD_W * mw, y + pl[1] / Data.WORLD_H * mh, 6, p);
-        p.setStyle(Paint.Style.FILL);
-    }
-
-    private float joyBaseX() { return 128; }
-    private float joyBaseY() { return H - 150; }
-
-    private void drawControls(Canvas c) {
-        // joystick
-        p.setColor(0x5537474F); c.drawCircle(joyBaseX(), joyBaseY(), 92, p);
-        p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(3); p.setColor(0xAAFFFFFF);
-        c.drawCircle(joyBaseX(), joyBaseY(), 92, p); p.setStyle(Paint.Style.FILL);
-        float kx = joyBaseX() + Logic.clamp(joyDX, -58, 58), ky = joyBaseY() + Logic.clamp(joyDY, -58, 58);
-        p.setColor(0xCC00C853); c.drawCircle(kx, ky, 42, p);
-        text(c, "🕹", kx, ky + 13, 36, Color.WHITE, Paint.Align.CENTER);
-        // pedals + horn
-        pedal(c, W - 108, H - 128, 76, gasOn, 0xFF00C853, "SPEED", "⬆");
-        pedal(c, W - 236, H - 104, 64, brakeOn, 0xFFD32F2F, "BRAKE", "⬇");
-        pedal(c, W - 108, H - 300, 56, hornId != -1, 0xFFEF6C00, "HORN", "📯");
-    }
-
-    private void pedal(Canvas c, float x, float y, float r, boolean on, int color, String label, String icon) {
-        p.setColor(on ? color : 0xAA263238); c.drawCircle(x, y, r * (on ? 0.92f : 1f), p);
-        p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(3.5f); p.setColor(Color.WHITE);
-        c.drawCircle(x, y, r * (on ? 0.92f : 1f), p); p.setStyle(Paint.Style.FILL);
-        text(c, icon, x, y + 4, r * 0.62f, Color.WHITE, Paint.Align.CENTER);
-        text(c, label, x, y + r * 0.62f, 21, Color.WHITE, Paint.Align.CENTER);
-    }
-
-    private void dim(Canvas c) { p.setColor(0xB3000000); c.drawRect(0, 0, W, H, p); }
-
-    private void drawPause(Canvas c) {
-        dim(c);
-        text(c, "⏸ বিরতি / Paused", W / 2f, H * 0.32f, 54, Color.WHITE, Paint.Align.CENTER);
-        float bw = Math.min(W * 0.72f, 460), bx = (W - bw) / 2;
-        button(c, 401, bx, H * 0.40f, bw, 84, "▶ Resume / আবার খেলো", 0xFF00C853, 34);
-        button(c, 402, bx, H * 0.40f + 104, bw, 84, "🔄 Restart / নতুন করে", 0xFFEF6C00, 34);
-        button(c, 403, bx, H * 0.40f + 208, bw, 84, "🏠 Menu / মেনু", 0xFFC62828, 34);
-    }
-
-    private void drawOver(Canvas c, boolean win) {
-        dim(c);
-        float bw = Math.min(W * 0.8f, 520), bx = (W - bw) / 2, y = H * 0.24f;
-        rf.set(bx - 16, y - 90, bx + bw + 16, y + 530);
-        p.setColor(0xFF10231A); c.drawRoundRect(rf, 30, 30, p);
-        p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(4);
-        p.setColor(win ? 0xFFFFD54F : 0xFFFF1744); c.drawRoundRect(rf, 30, 30, p);
-        p.setStyle(Paint.Style.FILL);
-        if (win) {
-            text(c, "🎉 মিশন সফল!", W / 2f, y, 56, 0xFF00E676, Paint.Align.CENTER);
-            text(c, "Mission Complete!", W / 2f, y + 48, 32, Color.WHITE, Paint.Align.CENTER);
-            String st = "";
-            for (int k = 0; k < 3; k++) st += k < lastStars ? "★" : "☆";
-            text(c, st, W / 2f, y + 128, 76, 0xFFFFD54F, Paint.Align.CENTER);
-            text(c, "🪙 +" + (int) lastReward + "   🏆 " + score + (lastStars == 3 ? "   💎 +1" : ""),
-                    W / 2f, y + 186, 36, Color.WHITE, Paint.Align.CENTER);
-        } else {
-            text(c, "💥 গেম ওভার", W / 2f, y, 56, 0xFFFF5252, Paint.Align.CENTER);
-            text(c, "Game Over", W / 2f, y + 48, 32, Color.WHITE, Paint.Align.CENTER);
-            text(c, overReason, W / 2f, y + 118, 30, 0xFFFFF59D, Paint.Align.CENTER);
-            text(c, "🏆 " + score + "   🪙 +" + sessionCoins, W / 2f, y + 176, 34, Color.WHITE, Paint.Align.CENTER);
-        }
-        if (win && activeMission >= 0 && activeMission < Data.MISSION_COUNT - 1)
-            button(c, 405, bx, y + 226, bw, 80, "⏭ পরের মিশন / Next Mission", 0xFF00C853, 32);
-        button(c, 404, bx, y + 326, bw, 80, "🔄 আবার খেলো / Retry", 0xFFEF6C00, 32);
-        button(c, 403, bx, y + 426, bw, 80, "🏠 Menu / মেনু", 0xFFC62828, 32);
-    }
-
-    // ================= touch =================
     @Override public boolean onTouchEvent(MotionEvent e) {
         int action = e.getActionMasked();
         int idx = e.getActionIndex();
         float x = e.getX(idx), y = e.getY(idx);
-        int id = e.getPointerId(idx);
-        boolean inPlay = state == ST_PLAY && !paused && !gameOver && !won;
+        int pid = e.getPointerId(idx);
         if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
-            if (inPlay) {
-                if (dist(x, y, joyBaseX(), joyBaseY()) < 130 && joyId == -1) {
-                    joyId = id; joyX = x; joyY = y; joyDX = 0; joyDY = 0; return true;
-                }
-                if (dist(x, y, W - 108, H - 128) < 92) { gasId = id; gasOn = true; return true; }
-                if (dist(x, y, W - 236, H - 104) < 80) { brakeId = id; brakeOn = true; return true; }
-                if (dist(x, y, W - 108, H - 300) < 72) { hornId = id; sound.horn(); return true; }
+            int btn = hitButton(x, y);
+            if (btn >= 0) {
+                pressedId = btn;
+                pressedAt = System.currentTimeMillis();
+                onButton(btn);
+                return true;
             }
-            pressedId = hitButton(x, y);
-        } else if (action == MotionEvent.ACTION_MOVE) {
-            for (int i = 0; i < e.getPointerCount(); i++) {
-                if (e.getPointerId(i) == joyId) { joyDX = e.getX(i) - joyX; joyDY = e.getY(i) - joyY; }
+            if (screen == SCR_PLAY && !paused && !finished) {
+                for (int ctl = 1; ctl <= 5; ctl++) {
+                    if (ctlRect(ctl, viewW, viewH).contains(x, y)) {
+                        if (ctl == 5) sound.horn();
+                        else if (pid < pointerCtl.length) pointerCtl[pid] = ctl;
+                        refreshControls();
+                        return true;
+                    }
+                }
             }
         } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP
                 || action == MotionEvent.ACTION_CANCEL) {
-            if (id == joyId) { joyId = -1; joyDX = 0; joyDY = 0; }
-            if (id == gasId) { gasId = -1; gasOn = false; }
-            if (id == brakeId) { brakeId = -1; brakeOn = false; }
-            if (id == hornId) hornId = -1;
-            if (action != MotionEvent.ACTION_CANCEL && pressedId != -1 && hitButton(x, y) == pressedId)
-                onButton(pressedId);
-            pressedId = -1;
+            if (pid < pointerCtl.length) pointerCtl[pid] = 0;
+            if (action == MotionEvent.ACTION_CANCEL)
+                for (int i = 0; i < pointerCtl.length; i++) pointerCtl[i] = 0;
+            refreshControls();
         }
         return true;
     }
 
-    private float dist(float ax, float ay, float bx2, float by2) {
-        return (float) Math.hypot(ax - bx2, ay - by2);
-    }
-
     private int hitButton(float x, float y) {
         for (int i = btnCount - 1; i >= 0; i--)
-            if (btnRect[i].contains(x, y)) return btnId[i];
+            if (btnRect[i] != null && btnRect[i].contains(x, y)) return btnId[i];
         return -1;
     }
 
     private void onButton(int id) {
-        if (id == 7) {
-            sound.muted = !sound.muted;
-            toast(sound.muted ? "🔇 শব্দ বন্ধ / Sound OFF" : "🔊 শব্দ চালু / Sound ON");
-            if (!sound.muted) sound.coin();
-            save(); return;
+        if (id >= B_MISSION0 && id < B_MISSION0 + Data.MISSION_COUNT) {
+            int m = id - B_MISSION0;
+            if (m <= missionUnlocked) startMission(m);
+            else toast("🔒 আগে আগের মিশন শেষ করো");
+            return;
         }
-        sound.coin();
+        if (id >= B_BADGE0 && id < B_BADGE0 + Data.BADGE_COUNT) {
+            claimBadge(id - B_BADGE0);
+            return;
+        }
+        if (id >= B_PAINT0 && id < B_PAINT0 + PAINTS.length) {
+            paintIdx = id - B_PAINT0;
+            save();
+            return;
+        }
         switch (id) {
-            case 1: startMission(missionUnlocked); break;
-            case 2: state = ST_MISSIONS; break;
-            case 3: state = ST_GARAGE; break;
-            case 4: state = ST_BADGES; break;
-            case 5: state = ST_MAP; break;
-            case 6: state = ST_MENU; save(); break;
-            case 210:
-                paintIdx = (paintIdx + 1) % PAINTS.length;
-                toast("🎨 নতুন রং! / New paint!"); save(); break;
-            case 400: if (!won && !gameOver) { paused = true; save(); } break;
-            case 401: paused = false; break;
-            case 402: case 404: startMission(activeMission); break;
-            case 403:
-                paused = false; gameOver = false; won = false; state = ST_MENU; save(); break;
-            case 405: startMission(Math.min(activeMission + 1, Data.MISSION_COUNT - 1)); break;
-            case 406: startMission(-1); break;
-            default:
-                if (id >= 100 && id < 100 + Data.MISSION_COUNT) startMission(id - 100);
-                else if (id >= 200 && id < 205) buyOrSelect(id - 200);
-                else if (id >= 300 && id < 300 + Data.BADGE_COUNT) claimBadge(id - 300);
+            case B_PLAY: startMission(Math.min(missionUnlocked, Data.MISSION_COUNT - 1)); break;
+            case B_FREE: startMission(-1); break;
+            case B_MISSIONS: screen = SCR_MISSIONS; break;
+            case B_GARAGE: garageSel = vehicle; screen = SCR_GARAGE; break;
+            case B_BADGES: screen = SCR_BADGES; break;
+            case B_MAP: screen = SCR_MAP; break;
+            case B_BACK: screen = SCR_MENU; break;
+            case B_MUTE: sound.muted = !sound.muted; save(); break;
+            case B_PAUSE: if (screen == SCR_PLAY && !finished) paused = true; break;
+            case B_RESUME: paused = false; break;
+            case B_RESTART: startMission(mission); break;
+            case B_RETRY: startMission(mission); break;
+            case B_NEXT:
+                if (mission >= 0 && mission < Data.MISSION_COUNT - 1) startMission(mission + 1);
+                else screen = SCR_MENU;
                 break;
+            case B_MENU: paused = false; finished = false; screen = SCR_MENU; save(); break;
+            case B_PREV: garageSel = (garageSel + 4) % 5; break;
+            case B_NEXTVEH: garageSel = (garageSel + 1) % 5; break;
+            case B_BUY: buyOrSelect(); break;
         }
     }
 
-    private void buyOrSelect(int i) {
-        if ((ownedMask & (1 << i)) != 0) {
-            vehicle = i; paintIdx = indexOfPaint(Data.VEH_COLOR[i]);
-            toast("✅ " + Data.VEH_BN[i] + " সিলেক্ট হয়েছে / Selected"); save(); return;
+    private void toast(String s) { toast = s; toastT = 2.2f; }
+
+    private void buyOrSelect() {
+        if ((ownedMask & (1 << garageSel)) != 0) {
+            vehicle = garageSel;
+            toast("✅ " + Data.VEH_BN[vehicle] + " সিলেক্ট হয়েছে");
+        } else {
+            int bal = Logic.buyVehicle(coins, Data.VEH_COST[garageSel], false);
+            if (bal < 0) { toast("🪙 কয়েন কম! মিশন খেলে কয়েন জমাও"); return; }
+            coins = bal;
+            ownedMask |= (1 << garageSel);
+            vehicle = garageSel;
+            toast("🎉 " + Data.VEH_BN[vehicle] + " কিনলে!");
+            sound.win();
         }
-        int left = Logic.buyVehicle(coins, Data.VEH_COST[i], false);
-        if (left < 0) { toast("🪙 কয়েন কম! লাগবে " + Data.VEH_COST[i] + " / Not enough coins"); return; }
-        coins = left; ownedMask |= (1 << i); vehicle = i;
-        paintIdx = indexOfPaint(Data.VEH_COLOR[i]);
-        xp += 40;
-        toast("🎉 " + Data.VEH_BN[i] + " কিনেছো! / Bought " + Data.VEH_NAME[i]);
-        sound.win(); save();
+        save();
     }
 
-    private int indexOfPaint(int color) {
-        for (int i = 0; i < PAINTS.length; i++) if (PAINTS[i] == color) return i;
-        return 0;
+    private int totalStars() {
+        int s = 0;
+        for (int v : stars) s += v;
+        return s;
+    }
+
+    private int vehiclesOwned() {
+        int n = 0;
+        for (int i = 0; i < 5; i++) if ((ownedMask & (1 << i)) != 0) n++;
+        return n;
+    }
+
+    private boolean badgeUnlocked(int i) {
+        return Logic.badgeUnlocked(Data.BADGE_KIND[i], Data.BADGE_NEED[i], missionsDone,
+                coinsEarned, distanceM, level(), vehiclesOwned(), totalStars());
     }
 
     private void claimBadge(int i) {
-        boolean un = Logic.badgeUnlocked(Data.BADGE_KIND[i], Data.BADGE_NEED[i], missionsDone,
-                coinsEarned, distanceM, level(), vehiclesOwned(), totalStars());
-        if (!un || (claimedMask & (1 << i)) != 0) return;
+        if (!badgeUnlocked(i)) { toast("🔒 " + Data.BADGE_HOW[i]); return; }
+        if ((claimedMask & (1 << i)) != 0) { toast("🏅 " + Data.BADGE_NAME[i] + " — পেয়ে গেছো"); return; }
         claimedMask |= (1 << i);
-        coins += Data.BADGE_CLAIM_COINS; coinsEarned += Data.BADGE_CLAIM_COINS; xp += 30;
+        coins += Data.BADGE_CLAIM_COINS;
+        coinsEarned += Data.BADGE_CLAIM_COINS;
         toast("🏅 " + Data.BADGE_NAME[i] + " ব্যাজ! +" + Data.BADGE_CLAIM_COINS + " 🪙");
-        sound.win(); save();
+        sound.win();
+        save();
+    }
+
+    // ------------------------------------------------------------ draw helpers
+    private void addBtn(int id, float l, float t, float r, float b) {
+        if (btnCount >= btnId.length) return;
+        btnId[btnCount] = id;
+        btnRect[btnCount] = new RectF(l, t, r, b);
+        btnCount++;
+    }
+
+    private boolean pressed(int id) {
+        return pressedId == id && System.currentTimeMillis() - pressedAt < 190;
+    }
+
+    private void button(Canvas c, int id, float l, float t, float r, float b, int color,
+                        String label, float textSize) {
+        addBtn(id, l, t, r, b);
+        c.save();
+        if (pressed(id)) c.scale(0.96f, 0.96f, (l + r) / 2f, (t + b) / 2f);
+        float rad = (b - t) * 0.22f;
+        Art.roundRect(c, l, t + (b - t) * 0.07f, r, b + (b - t) * 0.07f, rad, 0x66000000);
+        Paint p = Art.paint(0xFFFFFFFF);
+        p.setShader(new android.graphics.LinearGradient(0, t, 0, b,
+                lighten(color), color, android.graphics.Shader.TileMode.CLAMP));
+        c.drawRoundRect(new RectF(l, t, r, b), rad, rad, p);
+        Art.strokeRoundRect(c, l, t, r, b, rad, 0xFFFFD54F, Math.max(2f, (b - t) * 0.045f));
+        Art.textShadow(c, label, (l + r) / 2f, (t + b) / 2f + textSize * 0.36f, textSize,
+                0xFFFFFFFF, Paint.Align.CENTER);
+        c.restore();
+    }
+
+    private static int lighten(int color) {
+        int r = Math.min(255, ((color >> 16) & 0xFF) + 70);
+        int g = Math.min(255, ((color >> 8) & 0xFF) + 70);
+        int b = Math.min(255, (color & 0xFF) + 70);
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
+    }
+
+    private void circleBtn(Canvas c, int id, float cx, float cy, float r, String label) {
+        addBtn(id, cx - r, cy - r, cx + r, cy + r);
+        Art.circle(c, cx, cy, r, 0xAA10202E);
+        Paint ring = Art.paint(0xCCFFFFFF);
+        ring.setStyle(Paint.Style.STROKE);
+        ring.setStrokeWidth(r * 0.07f);
+        c.drawCircle(cx, cy, r * 0.94f, ring);
+        Art.text(c, label, cx, cy + r * 0.36f, r * 0.95f, 0xFFFFFFFF, Paint.Align.CENTER, true);
+    }
+
+    private void drawBitmapCover(Canvas c, Bitmap bmp, float l, float t, float r, float b) {
+        if (bmp == null) return;
+        float bw = bmp.getWidth(), bh = bmp.getHeight();
+        float scale = Math.max((r - l) / bw, (b - t) / bh);
+        float sw = (r - l) / scale, sh = (b - t) / scale;
+        Rect src = new Rect((int) ((bw - sw) / 2), (int) ((bh - sh) / 2),
+                (int) ((bw + sw) / 2), (int) ((bh + sh) / 2));
+        c.drawBitmap(bmp, src, new RectF(l, t, r, b), Art.paint(0xFFFFFFFF));
+    }
+
+    private void topBar(Canvas c, int w, int h, boolean profile) {
+        float u = h / 720f;
+        if (profile) {
+            Art.roundRect(c, 18 * u, 14 * u, 330 * u, 96 * u, 16 * u, 0xCC0B1622);
+            Art.strokeRoundRect(c, 18 * u, 14 * u, 330 * u, 96 * u, 16 * u, 0xFF00C853, 2.5f * u);
+            if (heroImg != null)
+                drawBitmapCover(c, heroImg, 26 * u, 20 * u, 92 * u, 90 * u);
+            Art.text(c, "MD", 108 * u, 48 * u, 30 * u, 0xFFFFFFFF, Paint.Align.LEFT, true);
+            Art.text(c, "Lv. " + level(), 108 * u, 80 * u, 24 * u, 0xFFFFD54F, Paint.Align.LEFT, true);
+            float xpFrac = Logic.xpIntoLevel(xp) / 300f;
+            Art.roundRect(c, 190 * u, 62 * u, 314 * u, 76 * u, 7 * u, 0xFF263238);
+            Art.roundRect(c, 190 * u, 62 * u, 190 * u + 124 * u * xpFrac, 76 * u, 7 * u, 0xFF00E676);
+        }
+        // coins + diamonds top-right (preview position)
+        pill(c, w - 560 * u, 16 * u, 240 * u, 56 * u, "🪙 " + coins);
+        pill(c, w - 300 * u, 16 * u, 190 * u, 56 * u, "💎 " + diamonds);
+        circleBtn(c, B_MUTE, w - 56 * u, 44 * u, 34 * u, sound.muted ? "🔇" : "🔊");
+    }
+
+    private void pill(Canvas c, float l, float t, float wdt, float hgt, String label) {
+        Art.roundRect(c, l, t, l + wdt, t + hgt, hgt / 2f, 0xCC0B1622);
+        Art.strokeRoundRect(c, l, t, l + wdt, t + hgt, hgt / 2f, 0x88FFD54F, hgt * 0.05f);
+        Art.text(c, label, l + wdt / 2f, t + hgt * 0.68f, hgt * 0.52f, 0xFFFFFFFF,
+                Paint.Align.CENTER, true);
+    }
+
+    private void drawToast(Canvas c, int w, int h) {
+        if (toastT <= 0 || toast.length() == 0) return;
+        float u = h / 720f;
+        float tw = Math.max(340 * u, toast.length() * 17 * u);
+        Art.roundRect(c, w / 2f - tw / 2f, h - 92 * u, w / 2f + tw / 2f, h - 34 * u, 26 * u, 0xE60B1622);
+        Art.strokeRoundRect(c, w / 2f - tw / 2f, h - 92 * u, w / 2f + tw / 2f, h - 34 * u, 26 * u,
+                0xFF00E676, 2.5f * u);
+        Art.text(c, toast, w / 2f, h - 54 * u, 27 * u, 0xFFFFFFFF, Paint.Align.CENTER, true);
+    }
+
+    public void drawFrame(Canvas c, int w, int h) {
+        viewW = w; viewH = h;
+        btnCount = 0;
+        switch (screen) {
+            case SCR_PLAY: drawPlay(c, w, h); break;
+            case SCR_MISSIONS: drawMissions(c, w, h); break;
+            case SCR_GARAGE: drawGarage(c, w, h); break;
+            case SCR_BADGES: drawBadges(c, w, h); break;
+            case SCR_MAP: drawMap(c, w, h); break;
+            default: drawMenu(c, w, h); break;
+        }
+        drawToast(c, w, h);
+    }
+
+    // ------------------------------------------------------------ menu (preview composition)
+    private void drawMenu(Canvas c, int w, int h) {
+        float u = h / 720f;
+        if (menuBg != null) drawBitmapCover(c, menuBg, 0, 0, w, h);
+        else Art.gradientRect(c, 0, 0, w, h, 0xFF311B92, 0xFFFF7043);
+        // left darkening for title legibility
+        Paint shade = Art.paint(0xFFFFFFFF);
+        shade.setShader(new android.graphics.LinearGradient(0, 0, w * 0.62f, 0,
+                0x66000000, 0x00000000, android.graphics.Shader.TileMode.CLAMP));
+        c.drawRect(0, 0, w * 0.62f, h, shade);
+
+        topBar(c, w, h, true);
+
+        // Title left: BDXY green + 1 red, skewed like preview
+        c.save();
+        c.translate(56 * u, 258 * u);
+        Paint tp = Art.paint(0xFFFFFFFF);
+        tp.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        tp.setTextSkewX(-0.14f);
+        tp.setTextSize(168 * u);
+        tp.setColor(0xAA000000);
+        c.drawText("BDXY", 6 * u, 6 * u, tp);
+        tp.setShader(new android.graphics.LinearGradient(0, -140 * u, 0, 10 * u,
+                0xFF76FF03, 0xFF006A4E, android.graphics.Shader.TileMode.CLAMP));
+        c.drawText("BDXY", 0, 0, tp);
+        float tw = tp.measureText("BDXY");
+        tp.setShader(new android.graphics.LinearGradient(0, -140 * u, 0, 10 * u,
+                0xFFFF5252, 0xFFB71C1C, android.graphics.Shader.TileMode.CLAMP));
+        c.drawText("1", tw + 8 * u, 0, tp);
+        c.restore();
+        Art.textShadow(c, "ঢাকা সিটি ড্রাইভ  •  DHAKA CITY DRIVE", 64 * u, 314 * u, 33 * u,
+                0xFFFFFFFF, Paint.Align.LEFT);
+        Art.textShadow(c, "রিকশা চালাও, মিশন শেষ করো, ব্যাজ জেতো!", 64 * u, 354 * u, 27 * u,
+                0xFFFFE082, Paint.Align.LEFT);
+        Art.flag(c, 64 * u, 372 * u, 54 * u);
+
+        Art.roundRect(c, w * 0.505f, h * 0.44f, w * 0.505f + 300 * u, h * 0.44f + 52 * u, 12 * u, 0xE60B1622);
+        Art.text(c, "NEW MAP: HATIRJHEEL 🌉", w * 0.505f + 150 * u, h * 0.44f + 36 * u, 24 * u,
+                0xFFFFD54F, Paint.Align.CENTER, true);
+        // PLAY big red centre-left (preview position)
+        float pw = 430 * u, ph = 118 * u;
+        float px = w * 0.30f - pw / 2f, py = h * 0.545f;
+        button(c, B_PLAY, px, py, px + pw, py + ph, 0xFFC62828, "▶  PLAY", 58 * u);
+        button(c, B_FREE, px + 60 * u, py + ph + 16 * u, px + pw - 60 * u, py + ph + 74 * u,
+                0xFF006A4E, "🛺 Free Roam / ঘুরে বেড়াও", 27 * u);
+
+        // bottom row: MISSIONS GARAGE BADGES MAP (preview cards)
+        String[] labels = {"📋 MISSIONS", "🏎 GARAGE", "🏅 BADGES", "🗺 MAP"};
+        int[] ids = {B_MISSIONS, B_GARAGE, B_BADGES, B_MAP};
+        int[] cols = {0xFF4E342E, 0xFF1A237E, 0xFF004D40, 0xFF0D47A1};
+        float bw = 200 * u, bh = 100 * u, gap = 16 * u;
+        float total = bw * 4 + gap * 3;
+        float bx = w * 0.40f - total / 2f;
+        if (bx < 345 * u) bx = 345 * u;
+        float by = h - bh - 26 * u;
+        for (int i = 0; i < 4; i++)
+            button(c, ids[i], bx + i * (bw + gap), by, bx + i * (bw + gap) + bw, by + bh,
+                    cols[i], labels[i], 30 * u);
+
+        Art.roundRect(c, w - 430 * u, h - 48 * u, w - 18 * u, h - 14 * u, 10 * u, 0xAA0B1622);
+        Art.text(c, "BDXY 1 • MADE IN BANGLADESH 🇧🇩", w - 224 * u, h - 24 * u, 21 * u,
+                0xFFFFFFFF, Paint.Align.CENTER, true);
+        Art.textShadow(c, "📱 ফোন ঘুরিয়ে খেলো / Rotate to play", 30 * u, h - 24 * u, 22 * u,
+                0xFFFFFFFF, Paint.Align.LEFT);
+    }
+
+    private void screenBg(Canvas c, int w, int h, String title) {
+        float u = h / 720f;
+        if (menuBg != null) drawBitmapCover(c, menuBg, 0, 0, w, h);
+        else Art.gradientRect(c, 0, 0, w, h, 0xFF10202E, 0xFF311B92);
+        c.drawRect(0, 0, w, h, Art.paint(0xB8060E16));
+        button(c, B_BACK, 22 * u, 18 * u, 170 * u, 82 * u, 0xFF37474F, "⬅ Back", 30 * u);
+        Art.textShadow(c, title, w / 2f, 64 * u, 40 * u, 0xFFFFFFFF, Paint.Align.CENTER);
+        pill(c, w - 330 * u, 16 * u, 220 * u, 54 * u, "🪙 " + coins);
+    }
+
+    private void drawMissions(Canvas c, int w, int h) {
+        float u = h / 720f;
+        screenBg(c, w, h, "📋 মিশন / MISSIONS");
+        String[] icons = {"🧍", "📦", "🏁", "🪙", "🚫💥"};
+        float gw = (w - 90 * u) / 4f, gh = (h - 210 * u) / 3f;
+        for (int i = 0; i < Data.MISSION_COUNT; i++) {
+            float l = 30 * u + (i % 4) * (gw + 10 * u);
+            float t = 104 * u + (i / 4) * (gh + 10 * u);
+            boolean locked = i > missionUnlocked;
+            addBtn(B_MISSION0 + i, l, t, l + gw, t + gh);
+            c.save();
+            if (pressed(B_MISSION0 + i)) c.scale(0.97f, 0.97f, l + gw / 2f, t + gh / 2f);
+            Art.roundRect(c, l, t, l + gw, t + gh, 18 * u, locked ? 0xCC263238 : 0xE60E2A1E);
+            Art.strokeRoundRect(c, l, t, l + gw, t + gh, 18 * u,
+                    locked ? 0xFF546E7A : 0xFF00E676, 3 * u);
+            Art.text(c, icons[Data.MIS_TYPE[i]], l + 16 * u, t + 52 * u, 40 * u, 0xFFFFFFFF,
+                    Paint.Align.LEFT, true);
+            Art.text(c, (i + 1) + ". " + Data.MIS_NAME[i].split(" / ")[0], l + 16 * u, t + 96 * u,
+                    27 * u, 0xFFFFFFFF, Paint.Align.LEFT, true);
+            String sub = Data.MIS_TYPE[i] == Data.M_COINS
+                    ? Data.MIS_COUNT[i] + " কয়েন জমাও"
+                    : Data.PLACE_BN[Data.MIS_TO[i]] + " • " + Data.MIS_DIST[i] + "m";
+            Art.text(c, sub, l + 16 * u, t + 130 * u, 23 * u, 0xFFB0BEC5, Paint.Align.LEFT, false);
+            Art.text(c, "🪙" + Data.MIS_REWARD[i] + "  ⏱" + (int) Data.MIS_TIME[i] + "s",
+                    l + 16 * u, t + gh - 16 * u, 24 * u, 0xFFFFD54F, Paint.Align.LEFT, true);
+            String st = locked ? "🔒" : stars[i] == 0 ? "☆☆☆"
+                    : stars[i] == 1 ? "★☆☆" : stars[i] == 2 ? "★★☆" : "★★★";
+            Art.text(c, st, l + gw - 16 * u, t + 48 * u, 30 * u, 0xFFFFC107, Paint.Align.RIGHT, true);
+            c.restore();
+        }
+    }
+
+    private void drawGarage(Canvas c, int w, int h) {
+        float u = h / 720f;
+        screenBg(c, w, h, "🏎 গ্যারেজ / GARAGE");
+        int k = garageSel;
+        // stage
+        Art.roundRect(c, w * 0.24f, 110 * u, w * 0.76f, h - 120 * u, 26 * u, 0xCC0B1622);
+        Art.strokeRoundRect(c, w * 0.24f, 110 * u, w * 0.76f, h - 120 * u, 26 * u, 0xFF00E676, 3 * u);
+        Art.gradientRect(c, w * 0.24f, h - 210 * u, w * 0.76f, h - 120 * u, 0xFF37474F, 0xFF10202E);
+        float vw = w * Data.VEH_WIDTH[k] * 1.02f;
+        Art.vehicleRear(c, k, w * 0.56f, h - 140 * u, vw, vehColor(k), 0);
+        Art.textShadow(c, Data.VEH_BN[k] + " / " + Data.VEH_NAME[k], w / 2f, 168 * u, 44 * u,
+                0xFFFFFFFF, Paint.Align.CENTER);
+        // stats
+        String[] sn = {"গতি Speed", "ত্বরণ Accel", "হ্যান্ডলিং Handling"};
+        float[] sv = {Data.VEH_SPEED[k] / 9800f, Data.VEH_ACCEL[k] / 5800f,
+                Data.VEH_HANDLING[k] / 3.2f};
+        for (int i = 0; i < 3; i++) {
+            float sy = 250 * u + i * 62 * u;
+            Art.text(c, sn[i], w * 0.27f, sy - 16 * u, 23 * u, 0xFFFFFFFF, Paint.Align.LEFT, true);
+            Art.roundRect(c, w * 0.27f, sy - 6 * u, w * 0.43f, sy + 14 * u, 10 * u, 0xFF263238);
+            Art.roundRect(c, w * 0.27f, sy - 6 * u,
+                    w * 0.27f + w * 0.16f * Math.min(1f, sv[i]), sy + 14 * u, 10 * u, 0xFF00E676);
+        }
+        button(c, B_PREV, w * 0.10f, h * 0.42f, w * 0.10f + 96 * u, h * 0.42f + 96 * u,
+                0xFF37474F, "◀", 48 * u);
+        button(c, B_NEXTVEH, w * 0.90f - 96 * u, h * 0.42f, w * 0.90f, h * 0.42f + 96 * u,
+                0xFF37474F, "▶", 48 * u);
+        boolean owned = (ownedMask & (1 << k)) != 0;
+        String label = owned ? (vehicle == k ? "✅ সিলেক্ট করা আছে" : "সিলেক্ট করো / Select")
+                : "🪙 " + Data.VEH_COST[k] + " দিয়ে কিনো / Buy";
+        button(c, B_BUY, w / 2f - 260 * u, h - 104 * u, w / 2f + 260 * u, h - 26 * u,
+                owned ? 0xFF006A4E : 0xFFC62828, label, 32 * u);
+        // paint dots
+        Art.text(c, "🎨 রং:", w * 0.80f, 148 * u, 26 * u, 0xFFFFFFFF, Paint.Align.LEFT, true);
+        for (int i = 0; i < PAINTS.length; i++) {
+            float cx = w * 0.80f + 34 * u + (i % 3) * 76 * u;
+            float cy = 192 * u + (i / 3) * 72 * u;
+            addBtn(B_PAINT0 + i, cx - 30 * u, cy - 30 * u, cx + 30 * u, cy + 30 * u);
+            Art.circle(c, cx, cy, 29 * u, PAINTS[i]);
+            if (paintIdx == i) {
+                Paint ring = Art.paint(0xFFFFFFFF);
+                ring.setStyle(Paint.Style.STROKE);
+                ring.setStrokeWidth(5 * u);
+                c.drawCircle(cx, cy, 34 * u, ring);
+            }
+        }
+        for (int i = 0; i < 5; i++)
+            Art.circle(c, w / 2f + (i - 2) * 34 * u, 104 * u, i == k ? 10 * u : 6 * u,
+                    i == k ? 0xFF00E676 : 0xFF78909C);
+    }
+
+    private void drawBadges(Canvas c, int w, int h) {
+        float u = h / 720f;
+        screenBg(c, w, h, "🏅 ব্যাজ / BADGES");
+        // left profile card (preview)
+        float pl = 26 * u, pt = 104 * u, pr = 350 * u, pb = h - 26 * u;
+        Art.roundRect(c, pl, pt, pr, pb, 24 * u, 0xE60A1F14);
+        Art.strokeRoundRect(c, pl, pt, pr, pb, 24 * u, 0xFFFFC107, 3.5f * u);
+        if (heroImg != null) drawBitmapCover(c, heroImg, pl + 58 * u, pt + 22 * u, pr - 58 * u, pt + 252 * u);
+        Art.strokeRoundRect(c, pl + 58 * u, pt + 22 * u, pr - 58 * u, pt + 252 * u, 18 * u,
+                0xFF00E676, 3 * u);
+        Art.text(c, "👑", pl + 44 * u, pt + 58 * u, 44 * u, 0xFFFFC107, Paint.Align.CENTER, true);
+        Art.textShadow(c, "MD ✔", (pl + pr) / 2f, pt + 306 * u, 46 * u, 0xFFFFFFFF, Paint.Align.CENTER);
+        Art.text(c, Logic.titleForLevel(level()), (pl + pr) / 2f, pt + 348 * u, 28 * u,
+                0xFFFFD54F, Paint.Align.CENTER, true);
+        Art.flag(c, pl + 66 * u, pt + 368 * u, 44 * u);
+        Art.text(c, "Bangladesh • Dhaka", pl + 124 * u, pt + 392 * u, 24 * u, 0xFFFFFFFF,
+                Paint.Align.LEFT, false);
+        Art.text(c, "Lv. " + level(), pl + 30 * u, pt + 440 * u, 26 * u, 0xFFFFFFFF,
+                Paint.Align.LEFT, true);
+        float xpFrac = Logic.xpIntoLevel(xp) / 300f;
+        Art.roundRect(c, pl + 30 * u, pt + 456 * u, pr - 30 * u, pt + 476 * u, 10 * u, 0xFF263238);
+        Art.roundRect(c, pl + 30 * u, pt + 456 * u, pl + 30 * u + (pr - pl - 60 * u) * xpFrac,
+                pt + 476 * u, 10 * u, 0xFF00E676);
+        Art.text(c, "🏁 মিশন: " + missionsDone + "   ⭐ স্টার: " + totalStars(),
+                (pl + pr) / 2f, pb - 24 * u, 24 * u, 0xFFB0BEC5, Paint.Align.CENTER, false);
+        // badge grid 6 x 2 (preview)
+        float gl = 376 * u, gw = (w - gl - 26 * u - 50 * u) / 6f, gh = (h - 104 * u - 26 * u - 14 * u) / 2f;
+        int unlockedCount = 0;
+        for (int i = 0; i < Data.BADGE_COUNT; i++) if (badgeUnlocked(i)) unlockedCount++;
+        Art.text(c, unlockedCount + " / " + Data.BADGE_COUNT, gl + 6 * u, 92 * u, 26 * u,
+                0xFFFFD54F, Paint.Align.RIGHT, true);
+        for (int i = 0; i < Data.BADGE_COUNT; i++) {
+            float l = gl + (i % 6) * (gw + 10 * u);
+            float t = 104 * u + (i / 6) * (gh + 14 * u);
+            boolean un = badgeUnlocked(i);
+            boolean claimed = (claimedMask & (1 << i)) != 0;
+            addBtn(B_BADGE0 + i, l, t, l + gw, t + gh);
+            c.save();
+            if (pressed(B_BADGE0 + i)) c.scale(0.97f, 0.97f, l + gw / 2f, t + gh / 2f);
+            Art.roundRect(c, l, t, l + gw, t + gh, 20 * u, un ? 0xE6122A1E : 0xCC1C262E);
+            Art.strokeRoundRect(c, l, t, l + gw, t + gh, 20 * u,
+                    i == 6 ? 0xFFFFC107 : un ? Data.BADGE_COLOR[i] : 0xFF455A64,
+                    i == 6 ? 5 * u : 3 * u);
+            if (i == 6)
+                Art.text(c, "RARE", l + gw - 12 * u, t + 34 * u, 20 * u, 0xFFFF5252,
+                        Paint.Align.RIGHT, true);
+            float icx = l + gw / 2f, icy = t + gh * 0.34f, ir = Math.min(gw, gh) * 0.27f;
+            Art.circle(c, icx, icy, ir, un ? Data.BADGE_COLOR[i] : 0xFF37474F);
+            Paint ring = Art.paint(un ? 0xFFFFD54F : 0xFF607D8B);
+            ring.setStyle(Paint.Style.STROKE);
+            ring.setStrokeWidth(4 * u);
+            c.drawCircle(icx, icy, ir * 1.08f, ring);
+            Art.text(c, Data.BADGE_ICON[i], icx, icy + ir * 0.38f, ir * 1.05f, 0xFFFFFFFF,
+                    Paint.Align.CENTER, true);
+            String shortName = Data.BADGE_NAME[i].split(" ")[0];
+            Art.text(c, shortName, icx, t + gh * 0.68f, 24 * u, 0xFFFFFFFF,
+                    Paint.Align.CENTER, true);
+            Art.text(c, Data.BADGE_HOW[i], icx, t + gh * 0.79f, 16.5f * u, 0xFFB0BEC5,
+                    Paint.Align.CENTER, false);
+            String st = !un ? "🔒 LOCKED" : claimed ? "✔ UNLOCKED" : "🎁 CLAIM +" + Data.BADGE_CLAIM_COINS;
+            Art.roundRect(c, l + 14 * u, t + gh - 52 * u, l + gw - 14 * u, t + gh - 12 * u, 18 * u,
+                    !un ? 0xFF37474F : claimed ? 0xFF006A4E : 0xFFC62828);
+            Art.text(c, st, icx, t + gh - 24 * u, 19 * u, 0xFFFFFFFF, Paint.Align.CENTER, true);
+            c.restore();
+        }
+    }
+
+    private void drawMap(Canvas c, int w, int h) {
+        float u = h / 720f;
+        screenBg(c, w, h, "🗺 বাংলাদেশ / BANGLADESH MAP");
+        // stylised Bangladesh outline
+        float[][] pts = {{0.30f,0.08f},{0.48f,0.04f},{0.60f,0.14f},{0.78f,0.10f},{0.92f,0.24f},
+                {0.86f,0.42f},{0.94f,0.62f},{0.88f,0.92f},{0.74f,0.96f},{0.70f,0.78f},
+                {0.54f,0.86f},{0.40f,0.98f},{0.24f,0.90f},{0.18f,0.66f},{0.10f,0.44f},{0.18f,0.22f}};
+        float ml = w * 0.30f, mt = 100 * u, mw = w * 0.40f, mh = h - 150 * u;
+        Path path = new Path();
+        for (int i = 0; i < pts.length; i++) {
+            float x = ml + pts[i][0] * mw, y = mt + pts[i][1] * mh;
+            if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
+        }
+        path.close();
+        Paint fill = Art.paint(0xFF006A4E);
+        c.drawPath(path, fill);
+        Paint stroke = Art.paint(0xFF00E676);
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeWidth(4 * u);
+        c.drawPath(path, stroke);
+        for (int i = 0; i < Data.DIV_NAME.length; i++) {
+            float x = ml + Data.DIV_X[i] * mw, y = mt + Data.DIV_Y[i] * mh;
+            boolean open = i == 0;
+            Art.circle(c, x, y, open ? 17 * u : 12 * u, open ? 0xFFF42A41 : 0xFF546E7A);
+            Art.text(c, open ? "★" : "🔒", x, y + 8 * u, 22 * u, 0xFFFFFFFF, Paint.Align.CENTER, true);
+            Art.textShadow(c, Data.DIV_NAME[i], x, y - 26 * u, 21 * u,
+                    open ? 0xFFFFE082 : 0xFFCFD8DC, Paint.Align.CENTER);
+            if (!open)
+                Art.text(c, "Coming Soon", x, y + 38 * u, 19 * u, 0xFF90A4AE, Paint.Align.CENTER, false);
+        }
+        button(c, B_PLAY, w * 0.735f, h * 0.42f, w * 0.735f + 290 * u, h * 0.42f + 104 * u,
+                0xFFC62828, "▶ ঢাকা খেলো", 36 * u);
+        Art.text(c, "ঢাকা খোলা আছে", w * 0.735f + 145 * u, h * 0.42f + 146 * u, 24 * u,
+                0xFFFFFFFF, Paint.Align.CENTER, false);
+        Art.text(c, "বাকি বিভাগ পরের আপডেটে", w * 0.735f + 145 * u, h * 0.42f + 182 * u, 24 * u,
+                0xFFFFFFFF, Paint.Align.CENTER, false);
+    }
+
+    // ------------------------------------------------------------ gameplay (preview composition)
+    private final float[] pCx1 = new float[DRAW], pSy1 = new float[DRAW], pW1 = new float[DRAW];
+    private final float[] pCx2 = new float[DRAW], pSy2 = new float[DRAW], pW2 = new float[DRAW];
+    private final float[] pScale = new float[DRAW], pClip = new float[DRAW];
+    private final int[] pSeg = new int[DRAW];
+    private final boolean[] pVis = new boolean[DRAW];
+
+    private void drawPlay(Canvas c, int w, int h) {
+        float u = h / 720f;
+        float horizon = h * 0.44f;
+        // sky + Dhaka backdrop (buildings left, metro + lake right) with parallax
+        Art.gradientRect(c, 0, 0, w, horizon + 4, 0xFF4FC3F7, 0xFFE1F5FE);
+        if (roadBg != null) {
+            float shift = (bgShift % (w * 0.10f));
+            drawBitmapCover(c, roadBg, -w * 0.07f + shift, 0, w * 1.07f + shift, h * 0.56f);
+        }
+        c.save();
+        if (shake > 0.2f)
+            c.translate((rnd.nextFloat() - 0.5f) * shake * u, (rnd.nextFloat() - 0.5f) * shake * u);
+        projectRoad(w, h, horizon);
+        drawRoad(c, w, h);
+        drawRoadObjects(c, w, h);
+        drawPlayer(c, w, h);
+        c.restore();
+        drawHud(c, w, h);
+        if (countdownOn && !finished) {
+            int n = (int) Math.ceil(countdown);
+            Art.textShadow(c, n > 0 ? String.valueOf(n) : "GO!", w / 2f, h * 0.46f, 150 * u,
+                    0xFFFFD54F, Paint.Align.CENTER);
+            if (mission >= 0)
+                Art.textShadow(c, Data.MIS_NAME[mission], w / 2f, h * 0.58f, 40 * u,
+                        0xFFFFFFFF, Paint.Align.CENTER);
+        }
+        if (paused && !finished) drawPause(c, w, h);
+        if (finished) drawResult(c, w, h);
+    }
+
+    private void projectRoad(int w, int h, float horizon) {
+        int baseSeg = (int) (pos / SEG) % SEG_N;
+        float basePct = (pos % SEG) / SEG;
+        float playerY = yAtPos(pos + PLAYER_Z);
+        float maxy = h;
+        float x = 0, dx = -(segCurve[baseSeg] * basePct);
+        for (int n = 0; n < DRAW; n++) {
+            int idx = (baseSeg + n) % SEG_N;
+            boolean looped = idx < baseSeg;
+            float camZ = pos - (looped ? TRACK : 0);
+            float z1 = idx * SEG, z2 = (idx + 1) * SEG;
+            float scale1 = Logic.projScale(CAM_DEPTH, z1 - camZ);
+            float scale2 = Logic.projScale(CAM_DEPTH, z2 - camZ);
+            float camX1 = playerX * ROAD_W - x;
+            float camX2 = playerX * ROAD_W - (x + dx);
+            pCx1[n] = w / 2f - scale1 * camX1 * w / 2f;
+            pCx2[n] = w / 2f - scale2 * camX2 * w / 2f;
+            pSy1[n] = horizon - scale1 * (segY[idx] - (CAM_H + playerY)) * h / 2f;
+            pSy2[n] = horizon - scale2 * (segY[(idx + 1) % SEG_N] - (CAM_H + playerY)) * h / 2f;
+            pW1[n] = scale1 * ROAD_W * w / 2f;
+            pW2[n] = scale2 * ROAD_W * w / 2f;
+            pScale[n] = scale2;
+            pSeg[n] = idx;
+            pClip[n] = maxy;
+            pVis[n] = (z2 - camZ > CAM_DEPTH) && pSy2[n] < pSy1[n] && pSy2[n] < maxy;
+            if (pVis[n]) maxy = pSy2[n];
+            x += dx;
+            dx += segCurve[idx];
+        }
+    }
+
+    private float yAtPos(float z) {
+        float f = wrapZ(z) / SEG;
+        int i = (int) f % SEG_N;
+        float t = f - (float) Math.floor(f);
+        return segY[i] + (segY[(i + 1) % SEG_N] - segY[i]) * t;
+    }
+
+    private void drawRoad(Canvas c, int w, int h) {
+        for (int n = DRAW - 1; n >= 3; n--) {
+            if (!pVis[n]) continue;
+            int idx = pSeg[n];
+            int zone = segZone[idx];
+            boolean alt = (idx / 3) % 2 == 0;
+            float y1 = pSy1[n], y2 = pSy2[n];
+            // ground band: sidewalk left / grass or lake right
+            int groundL = zone == 3 ? 0xFFBCAAA4 : 0xFFD7CCC8;
+            int groundR = zone == 2 ? (alt ? 0xFF29B6F6 : 0xFF039BE5)
+                    : (alt ? 0xFF66BB6A : 0xFF43A047);
+            c.drawRect(0, y2, w / 2f, y1 + 1, Art.paint(alt ? groundL : shadeCol(groundL, 0.92f)));
+            c.drawRect(w / 2f, y2, w, y1 + 1, Art.paint(groundR));
+            float cx1 = pCx1[n], cx2 = pCx2[n], w1 = pW1[n], w2 = pW2[n];
+            // rumble strips
+            int rumble = alt ? 0xFFD32F2F : 0xFFFFFFFF;
+            Art.poly(c, new float[]{cx1 - w1 * 1.14f, cx1 - w1, cx2 - w2, cx2 - w2 * 1.14f},
+                    new float[]{y1, y1, y2, y2}, rumble);
+            Art.poly(c, new float[]{cx1 + w1, cx1 + w1 * 1.14f, cx2 + w2 * 1.14f, cx2 + w2},
+                    new float[]{y1, y1, y2, y2}, rumble);
+            // asphalt
+            Art.poly(c, new float[]{cx1 - w1, cx1 + w1, cx2 + w2, cx2 - w2},
+                    new float[]{y1, y1, y2, y2}, alt ? 0xFF455A64 : 0xFF37474F);
+            // lane lines
+            if ((idx / 2) % 2 == 0) {
+                for (float lane : new float[]{-0.34f, 0.34f}) {
+                    float lw1 = Math.max(1f, w1 * 0.014f), lw2 = Math.max(0.6f, w2 * 0.014f);
+                    Art.poly(c,
+                            new float[]{cx1 + lane * w1 - lw1, cx1 + lane * w1 + lw1,
+                                    cx2 + lane * w2 + lw2, cx2 + lane * w2 - lw2},
+                            new float[]{y1, y1, y2, y2}, 0xFFFFFFFF);
+                }
+                // yellow edge lines
+                for (float edge : new float[]{-0.96f, 0.96f}) {
+                    float lw1 = Math.max(1f, w1 * 0.016f), lw2 = Math.max(0.6f, w2 * 0.016f);
+                    Art.poly(c,
+                            new float[]{cx1 + edge * w1 - lw1, cx1 + edge * w1 + lw1,
+                                    cx2 + edge * w2 + lw2, cx2 + edge * w2 - lw2},
+                            new float[]{y1, y1, y2, y2}, 0xFFFFC107);
+                }
+            }
+            // fog
+            float fog = Math.min(0.55f, n / (float) DRAW * 0.62f);
+            if (fog > 0.04f)
+                c.drawRect(0, y2, w, y1 + 1, Art.paint(((int) (fog * 255) << 24) | 0xD6EEF7));
+        }
+    }
+
+    private static int shadeCol(int color, float f) {
+        int r = Math.min(255, (int) (((color >> 16) & 0xFF) * f));
+        int g = Math.min(255, (int) (((color >> 8) & 0xFF) * f));
+        int b = Math.min(255, (int) ((color & 0xFF) * f));
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
+    }
+
+    /** Screen position for a roadside/object at segment slot n, lateral offset in road units. */
+    private float objX(int n, float offsetUnits, int w) {
+        return pCx2[n] + pScale[n] * offsetUnits * w / 2f;
+    }
+
+    private void drawRoadObjects(Canvas c, int w, int h) {
+        float u = h / 720f;
+        for (int n = DRAW - 1; n >= 3; n--) {
+            if (!pVis[n]) continue;
+            int idx = pSeg[n];
+            int zone = segZone[idx];
+            float scale = pScale[n];
+            float baseY = pSy2[n];
+            c.save();
+            c.clipRect(0, 0, w, pClip[n]);
+            // left buildings / shops
+            if (idx % 3 == 0) {
+                float bw = 1400f * scale * w / 2f;
+                Art.building(c, objX(n, -3800f, w), baseY, bw, bw * 1.02f, idx);
+            } else if (idx % 4 == 2) {
+                Art.tree(c, objX(n, -2850f, w), baseY, 950f * scale * w / 2f);
+            }
+            // right side by zone
+            if (zone == 1) {           // metro pillars + beam overhead
+                if (idx % 6 == 0) {
+                    float px = objX(n, 3300f, w);
+                    float ph = 1750f * scale * w / 2f;
+                    float pw = Math.max(2f, 210f * scale * w / 2f);
+                    Art.roundRect(c, px - pw / 2f, baseY - ph, px + pw / 2f, baseY, pw * 0.2f, 0xFFB0BEC5);
+                    Art.roundRect(c, px - pw, baseY - ph, px + pw, baseY - ph * 0.92f, pw * 0.15f, 0xFF90A4AE);
+                }
+                if (idx % 6 == 0) {
+                    float bx = objX(n, 3300f, w);
+                    float by = baseY - 1750f * scale * w / 2f;
+                    float bw = 3600f * scale * w / 2f;
+                    Art.roundRect(c, bx - bw * 0.15f, by - bw * 0.055f, bx + bw * 0.85f, by, bw * 0.02f, 0xFF78909C);
+                    Art.roundRect(c, bx - bw * 0.15f, by - bw * 0.055f, bx + bw * 0.85f, by - bw * 0.045f,
+                            bw * 0.01f, 0xFF2E9E4F);
+                }
+            } else if (zone == 2) {    // Hatirjheel lake: railing + sign + trees
+                if (idx % 8 == 0)
+                    Art.signBoard(c, objX(n, 3100f, w), baseY, 1050f * scale * w / 2f,
+                            "হাতিরঝিল", "Hatirjheel Lake");
+                else if (idx % 4 == 2)
+                    Art.tree(c, objX(n, 2850f, w), baseY, 900f * scale * w / 2f);
+            } else {
+                if (idx % 5 == 0) {
+                    float bw = 1350f * scale * w / 2f;
+                    Art.building(c, objX(n, 3800f, w), baseY, bw, bw * 0.98f, idx + 40);
+                } else if (idx % 5 == 3) {
+                    Art.tree(c, objX(n, 2850f, w), baseY, 950f * scale * w / 2f);
+                }
+            }
+            if (idx % 7 == 0) Art.lamp(c, objX(n, -2600f, w), baseY, 1350f * scale * w / 2f, 1);
+            if (idx % 7 == 3) Art.lamp(c, objX(n, 2600f, w), baseY, 1350f * scale * w / 2f, -1);
+            // place signboards
+            if (idx % 150 == 60) {
+                int p = (idx / 150) % Data.PLACE_BN.length;
+                Art.signBoard(c, objX(n, -3100f, w), baseY, 1150f * scale * w / 2f,
+                        Data.PLACE_BN[p], Data.PLACE_EN[p]);
+            }
+            c.restore();
+        }
+        drawGates(c, w, h);
+        drawTrafficAndCoins(c, w, h, u);
+    }
+
+    private void drawGates(Canvas c, int w, int h) {
+        if (mission < 0) return;
+        float targetM = -1;
+        String label = "";
+        int type = Data.MIS_TYPE[mission];
+        if (type == Data.M_RACE) {
+            int need = Data.MIS_COUNT[mission];
+            if (checkpointIdx < need) {
+                targetM = Data.MIS_DIST[mission] / (float) (need + 1) * (checkpointIdx + 1);
+                label = "🏁 CHECKPOINT";
+            } else { targetM = Data.MIS_DIST[mission]; label = "🏁 FINISH"; }
+        } else if (type != Data.M_COINS) {
+            targetM = Data.MIS_DIST[mission];
+            label = "📍 " + Data.PLACE_EN[Data.MIS_TO[mission]];
+        }
+        if (targetM < 0) return;
+        float remainUnits = (targetM - runDistM) * 160f;
+        if (remainUnits < PLAYER_Z || remainUnits > DRAW * SEG) return;
+        int n = (int) (remainUnits / SEG);
+        if (n < 0 || n >= DRAW || !pVis[n]) return;
+        float cx = pCx2[n], y = pSy2[n], rw = pW2[n];
+        float gh = rw * 1.15f;
+        Art.line(c, cx - rw * 1.05f, y, cx - rw * 1.05f, y - gh, 0xFF37474F, Math.max(2f, rw * 0.03f));
+        Art.line(c, cx + rw * 1.05f, y, cx + rw * 1.05f, y - gh, 0xFF37474F, Math.max(2f, rw * 0.03f));
+        Art.roundRect(c, cx - rw * 1.05f, y - gh, cx + rw * 1.05f, y - gh * 0.82f, rw * 0.04f, 0xFF006A4E);
+        if (rw > 60f)
+            Art.text(c, label, cx, y - gh * 0.865f, rw * 0.13f, 0xFFFFFFFF, Paint.Align.CENTER, true);
+        for (int i = 0; i < 10; i++)
+            c.drawRect(cx - rw + i * rw * 0.2f, y - 3, cx - rw + (i + 1) * rw * 0.2f, y,
+                    Art.paint(i % 2 == 0 ? 0xFF212121 : 0xFFFFFFFF));
+    }
+
+    private void drawTrafficAndCoins(Canvas c, int w, int h, float u) {
+        // collect visible items, draw far -> near
+        int[] order = new int[CARS + COINS_N];
+        float[] rzs = new float[CARS + COINS_N];
+        int cnt = 0;
+        for (int i = 0; i < CARS; i++) {
+            float rz = relZ(carZ[i]);
+            if (rz > PLAYER_Z * 0.55f && rz < DRAW * SEG) { order[cnt] = i; rzs[cnt] = rz; cnt++; }
+        }
+        for (int i = 0; i < COINS_N; i++) {
+            if (coinTaken[i]) continue;
+            float rz = relZ(coinZ[i]);
+            if (rz > PLAYER_Z * 0.55f && rz < DRAW * SEG) { order[cnt] = 1000 + i; rzs[cnt] = rz; cnt++; }
+        }
+        for (int i = 0; i < cnt; i++)
+            for (int j = i + 1; j < cnt; j++)
+                if (rzs[j] > rzs[i]) {
+                    float tf = rzs[i]; rzs[i] = rzs[j]; rzs[j] = tf;
+                    int ti = order[i]; order[i] = order[j]; order[j] = ti;
+                }
+        for (int k = 0; k < cnt; k++) {
+            float rz = rzs[k];
+            int n = Math.min(DRAW - 1, Math.max(0, (int) (rz / SEG)));
+            if (!pVis[n]) continue;
+            float cx = pCx2[n], y = pSy2[n], rw = pW2[n];
+            c.save();
+            c.clipRect(0, 0, w, pClip[n] + 2);
+            if (order[k] < 1000) {
+                int i = order[k];
+                float vw = Data.VEH_WIDTH[carKind[i]] * w * PLAYER_Z / rz;
+                Art.vehicleRear(c, carKind[i], cx + carX[i] * rw, y, vw, carColor[i], 0);
+            } else {
+                int i = order[k] - 1000;
+                float r = 46f * u * PLAYER_Z / rz;
+                float bob = (float) Math.sin(animT * 4f + i) * r * 0.18f;
+                Art.coin(c, cx + coinX[i] * rw, y - r * 1.15f + bob, r, animT * 5f + i);
+            }
+            c.restore();
+        }
+    }
+
+    private void drawPlayer(Canvas c, int w, int h) {
+        float u = h / 720f;
+        float speedFrac = speed / Data.VEH_SPEED[vehicle];
+        float bounce = speedFrac > 0.03f ? (float) Math.sin(animT * 26f) * 3.2f * u * speedFrac : 0;
+        float steer = (ctlRight ? 1 : 0) - (ctlLeft ? 1 : 0) + tiltSteer;
+        float vw = w * Data.VEH_WIDTH[vehicle];
+        float cx = w / 2f + steer * 14f * u;
+        float baseY = h - 26 * u + bounce;
+        Art.vehicleRear(c, vehicle, cx, baseY, vw, vehColor(vehicle), steer * 2.4f);
+        // speed lines
+        if (speedFrac > 0.72f) {
+            for (int i = 0; i < 6; i++) {
+                float lx = (i % 2 == 0 ? 0.06f : 0.94f) * w + (rnd.nextFloat() - 0.5f) * 40 * u;
+                float ly = h * (0.35f + rnd.nextFloat() * 0.4f);
+                Art.line(c, lx, ly, lx, ly + 70 * u, 0x66FFFFFF, 4 * u);
+            }
+        }
+    }
+
+    private void drawHud(Canvas c, int w, int h) {
+        float u = h / 720f;
+        // minimap top-left (preview)
+        float mr = 86 * u, mcx = 104 * u, mcy = 104 * u;
+        Art.circle(c, mcx, mcy, mr, 0xE61B3A24);
+        Paint ring = Art.paint(0xFFFFFFFF);
+        ring.setStyle(Paint.Style.STROKE);
+        ring.setStrokeWidth(4 * u);
+        c.drawCircle(mcx, mcy, mr, ring);
+        c.save();
+        Path clip = new Path();
+        clip.addCircle(mcx, mcy, mr - 3 * u, Path.Direction.CW);
+        c.clipPath(clip);
+        Art.line(c, mcx - mr, mcy + mr * 0.4f, mcx + mr, mcy - mr * 0.3f, 0xFF546E7A, 13 * u);
+        Art.line(c, mcx - mr * 0.2f, mcy + mr, mcx + mr * 0.25f, mcy - mr, 0xFFFFC107, 15 * u);
+        Art.line(c, mcx - mr, mcy - mr * 0.55f, mcx + mr * 0.6f, mcy + mr * 0.7f, 0xFF78909C, 10 * u);
+        float prog = mission >= 0 && Data.MIS_DIST[mission] > 0
+                ? Math.min(1f, runDistM / Data.MIS_DIST[mission]) : (runDistM % 1000f) / 1000f;
+        float px = mcx - mr * 0.2f + prog * mr * 0.45f;
+        float py = mcy + mr * 0.8f - prog * mr * 1.6f;
+        Art.circle(c, px, py, 13 * u, 0xFFFFFFFF);
+        Art.circle(c, px, py, 9 * u, 0xFFD32F2F);
+        Art.text(c, "📍", mcx + mr * 0.55f, mcy - mr * 0.55f, 30 * u, 0xFFFFFFFF,
+                Paint.Align.CENTER, true);
+        c.restore();
+        String place = mission >= 0 ? Data.PLACE_EN[Data.MIS_TO[mission]] : "Dhaka";
+        Art.roundRect(c, 22 * u, 202 * u, 220 * u, 240 * u, 18 * u, 0xAA0B1622);
+        Art.text(c, "⌂ " + place, 121 * u, 228 * u, 23 * u, 0xFFFFFFFF, Paint.Align.CENTER, true);
+
+        // mission banner top-centre (preview)
+        float bw = 468 * u, bx = w / 2f - bw / 2f, by = 16 * u;
+        Art.roundRect(c, bx, by, bx + bw, by + 92 * u, 22 * u, 0xE60B2233);
+        Art.strokeRoundRect(c, bx, by, bx + bw, by + 92 * u, 22 * u, 0xFFFFC107, 3 * u);
+        Art.text(c, "📍", bx + 44 * u, by + 62 * u, 46 * u, 0xFFFFC107, Paint.Align.CENTER, true);
+        String title, sub;
+        float frac = 0;
+        if (mission < 0) {
+            title = "Free Roam — ঢাকা ঘুরো";
+            sub = "দূরত্ব " + (int) runDistM + " m • Score " + (int) score;
+            frac = (runDistM % 1000f) / 1000f;
+        } else if (Data.MIS_TYPE[mission] == Data.M_COINS) {
+            title = Data.MIS_NAME[mission].split(" / ")[1] + "  🪙 " + collected + "/" + Data.MIS_COUNT[mission];
+            sub = "কয়েন জমাও • বাকি " + Math.max(0, Data.MIS_COUNT[mission] - collected) + "টি";
+            frac = collected / (float) Data.MIS_COUNT[mission];
+        } else {
+            float remain = Math.max(0, Data.MIS_DIST[mission] - runDistM);
+            title = Data.PLACE_EN[Data.MIS_TO[mission]] + " jao";
+            sub = Data.PLACE_BN[Data.MIS_TO[mission]] + " যাও • "
+                    + String.format("%.1f km", remain / 1000f)
+                    + (Data.MIS_TYPE[mission] == Data.M_NOCRASH ? " • 🚫💥 ধাক্কা নয়!" : "");
+            frac = Math.min(1f, runDistM / Data.MIS_DIST[mission]);
+        }
+        Art.text(c, title, bx + 86 * u, by + 42 * u, 36 * u, 0xFFFFFFFF, Paint.Align.LEFT, true);
+        Art.text(c, sub, bx + 86 * u, by + 74 * u, 25 * u, 0xFFFFE082, Paint.Align.LEFT, false);
+        Art.roundRect(c, bx + 86 * u, by + 80 * u, bx + bw - 70 * u, by + 88 * u, 4 * u, 0xFF37474F);
+        Art.roundRect(c, bx + 86 * u, by + 80 * u, bx + 86 * u + (bw - 156 * u) * frac,
+                by + 88 * u, 4 * u, 0xFFFFC107);
+        Art.text(c, "🏁", bx + bw - 38 * u, by + 58 * u, 36 * u, 0xFFFFFFFF, Paint.Align.CENTER, true);
+
+        // coins + pause + mute top-right (preview)
+        pill(c, w - 410 * u, 16 * u, 205 * u, 56 * u, "🪙 " + coins);
+        circleBtn(c, B_PAUSE, w - 140 * u, 44 * u, 34 * u, "⏸");
+        circleBtn(c, B_MUTE, w - 56 * u, 44 * u, 34 * u, sound.muted ? "🔇" : "🔊");
+
+        // timer / health / score pill bottom-centre
+        String timer = mission >= 0
+                ? String.format("⏱ %d:%02d", (int) Math.max(0, timeLeft) / 60, (int) Math.max(0, timeLeft) % 60)
+                : String.format("⏱ %d:%02d", (int) timeUsed / 60, (int) timeUsed % 60);
+        Art.roundRect(c, w / 2f - 250 * u, h - 76 * u, w / 2f + 250 * u, h - 20 * u, 26 * u, 0xCC0B1622);
+        Art.text(c, timer + "   ❤ " + (int) Math.max(0, health) + "   ⭐ " + (int) score,
+                w / 2f, h - 38 * u, 30 * u,
+                mission >= 0 && timeLeft < 10 ? 0xFFFF5252 : 0xFFFFFFFF, Paint.Align.CENTER, true);
+
+        // steering circles bottom-left (preview)
+        drawCtlCircle(c, ctlRect(1, w, h), "◀", ctlLeft);
+        drawCtlCircle(c, ctlRect(2, w, h), "▶", ctlRight);
+        // pedals + horn
+        drawPedal(c, ctlRect(4, w, h), "🛑\nBRAKE", ctlBrake, 0xFFC62828);
+        drawPedal(c, ctlRect(3, w, h), "⚡\nGAS", ctlGas, 0xFF2E9E4F);
+        RectF horn = ctlRect(5, w, h);
+        Art.circle(c, horn.centerX(), horn.centerY(), horn.width() / 2f, 0xAA10202E);
+        Paint hr = Art.paint(0xCCFFFFFF);
+        hr.setStyle(Paint.Style.STROKE);
+        hr.setStrokeWidth(4 * u);
+        c.drawCircle(horn.centerX(), horn.centerY(), horn.width() / 2f * 0.94f, hr);
+        Art.text(c, "📯", horn.centerX(), horn.centerY() + 20 * u, 52 * u, 0xFFFFFFFF,
+                Paint.Align.CENTER, true);
+        // speedometer bottom-right (preview)
+        drawSpeedo(c, w - 170 * u, h - 170 * u, 150 * u);
+
+        if (popupT > 0 && popup.length() > 0 && !finished)
+            Art.textShadow(c, popup, w / 2f, h * 0.34f, 52 * u, 0xFFFFD54F, Paint.Align.CENTER);
+    }
+
+    private void drawCtlCircle(Canvas c, RectF r, String label, boolean active) {
+        float rad = r.width() / 2f;
+        Art.circle(c, r.centerX(), r.centerY(), rad, active ? 0xCC006A4E : 0x9910202E);
+        Paint ring = Art.paint(0xCCFFFFFF);
+        ring.setStyle(Paint.Style.STROKE);
+        ring.setStrokeWidth(rad * 0.06f);
+        c.drawCircle(r.centerX(), r.centerY(), rad * 0.94f, ring);
+        Art.text(c, label, r.centerX(), r.centerY() + rad * 0.34f, rad * 0.95f, 0xFFFFFFFF,
+                Paint.Align.CENTER, true);
+    }
+
+    private void drawPedal(Canvas c, RectF r, String label, boolean active, int color) {
+        Art.roundRect(c, r.left, r.top, r.right, r.bottom, 22f, active ? color : 0xAA10202E);
+        Art.strokeRoundRect(c, r.left, r.top, r.right, r.bottom, 22f, 0xCCFFFFFF, 3.5f);
+        String[] lines = label.split("\n");
+        Art.text(c, lines[0], r.centerX(), r.centerY() - 6f, r.width() * 0.42f, 0xFFFFFFFF,
+                Paint.Align.CENTER, true);
+        Art.text(c, lines[1], r.centerX(), r.centerY() + r.width() * 0.34f, r.width() * 0.30f,
+                0xFFFFFFFF, Paint.Align.CENTER, true);
+    }
+
+    private void drawSpeedo(Canvas c, float cx, float cy, float r) {
+        Art.circle(c, cx, cy, r, 0xE60B1622);
+        Paint ring = Art.paint(0xFFFFC107);
+        ring.setStyle(Paint.Style.STROKE);
+        ring.setStrokeWidth(r * 0.045f);
+        c.drawCircle(cx, cy, r * 0.96f, ring);
+        float frac = speed / Data.VEH_SPEED[vehicle];
+        // arc
+        Paint arc = Art.paint(frac > 0.8f ? 0xFFFF5252 : 0xFF00E676);
+        arc.setStyle(Paint.Style.STROKE);
+        arc.setStrokeWidth(r * 0.09f);
+        arc.setStrokeCap(Paint.Cap.ROUND);
+        c.drawArc(new RectF(cx - r * 0.82f, cy - r * 0.82f, cx + r * 0.82f, cy + r * 0.82f),
+                135, 270 * frac, false, arc);
+        for (int i = 0; i <= 6; i++) {
+            double a = Math.toRadians(135 + i * 45);
+            float tx = cx + (float) Math.cos(a) * r * 0.66f;
+            float ty = cy + (float) Math.sin(a) * r * 0.66f;
+            Art.text(c, String.valueOf(i), tx, ty + r * 0.07f, r * 0.17f, 0xFFB0BEC5,
+                    Paint.Align.CENTER, true);
+        }
+        int kmh = Math.round(frac * Data.VEH_KMH[vehicle]);
+        Art.text(c, String.valueOf(kmh), cx, cy + r * 0.22f, r * 0.62f, 0xFFFFFFFF,
+                Paint.Align.CENTER, true);
+        Art.text(c, "km/h", cx, cy + r * 0.48f, r * 0.20f, 0xFFB0BEC5, Paint.Align.CENTER, true);
+        Art.roundRect(c, cx - r * 0.62f, cy + r * 0.62f, cx + r * 0.62f, cy + r * 0.82f,
+                r * 0.08f, 0xFF263238);
+        Art.roundRect(c, cx - r * 0.62f, cy + r * 0.62f,
+                cx - r * 0.62f + r * 1.24f * Math.max(0, health) / 100f, cy + r * 0.82f,
+                r * 0.08f, health > 35 ? 0xFF00E676 : 0xFFFF5252);
+    }
+
+    private void drawPause(Canvas c, int w, int h) {
+        float u = h / 720f;
+        c.drawRect(0, 0, w, h, Art.paint(0xAA060E16));
+        float pw = 560 * u, ph = 470 * u, px = w / 2f - pw / 2f, py = h / 2f - ph / 2f;
+        Art.roundRect(c, px, py, px + pw, py + ph, 30 * u, 0xF20B2233);
+        Art.strokeRoundRect(c, px, py, px + pw, py + ph, 30 * u, 0xFF00E676, 3.5f * u);
+        Art.textShadow(c, "⏸ Pause / বিরতি", w / 2f, py + 84 * u, 50 * u, 0xFFFFFFFF,
+                Paint.Align.CENTER);
+        button(c, B_RESUME, px + 80 * u, py + 120 * u, px + pw - 80 * u, py + 216 * u,
+                0xFF006A4E, "▶ চালিয়ে যাও / Resume", 34 * u);
+        button(c, B_RESTART, px + 80 * u, py + 236 * u, px + pw - 80 * u, py + 332 * u,
+                0xFFEF6C00, "↻ আবার শুরু / Restart", 34 * u);
+        button(c, B_MENU, px + 80 * u, py + 352 * u, px + pw - 80 * u, py + 448 * u,
+                0xFF37474F, "🏠 Menu", 34 * u);
+    }
+
+    private void drawResult(Canvas c, int w, int h) {
+        float u = h / 720f;
+        c.drawRect(0, 0, w, h, Art.paint(0x99060E16));
+        float pw = 720 * u, ph = 540 * u, px = w / 2f - pw / 2f, py = h / 2f - ph / 2f;
+        Art.roundRect(c, px, py, px + pw, py + ph, 32 * u, 0xF20B2233);
+        Art.strokeRoundRect(c, px, py, px + pw, py + ph, 32 * u,
+                won ? 0xFFFFC107 : 0xFFFF5252, 4 * u);
+        Art.text(c, won ? "🏆" : "💥", w / 2f, py + 108 * u, 84 * u, 0xFFFFFFFF,
+                Paint.Align.CENTER, true);
+        Art.textShadow(c, popup, w / 2f, py + 176 * u, 46 * u, 0xFFFFFFFF, Paint.Align.CENTER);
+        if (won && mission >= 0) {
+            String st = finishStars == 3 ? "★★★" : finishStars == 2 ? "★★☆" : "★☆☆";
+            Art.text(c, st, w / 2f, py + 246 * u, 64 * u, 0xFFFFC107, Paint.Align.CENTER, true);
+            Art.text(c, "পুরস্কার 🪙 " + (int) finishReward
+                            + (finishStars == 3 ? "  +  💎 1" : "")
+                            + "   রাস্তার কয়েন 🪙 " + runCoins,
+                    w / 2f, py + 306 * u, 32 * u, 0xFFFFE082, Paint.Align.CENTER, true);
+        }
+        Art.text(c, "দূরত্ব " + (int) runDistM + " m   •   Score " + (int) score
+                        + "   •   Overtake " + overtakes + "   •   ধাক্কা " + crashes,
+                w / 2f, py + 356 * u, 29 * u, 0xFFCFD8DC, Paint.Align.CENTER, false);
+        if (won && mission >= 0 && mission < Data.MISSION_COUNT - 1)
+            button(c, B_NEXT, px + 50 * u, py + 392 * u, px + pw / 2f - 14 * u, py + 492 * u,
+                    0xFF006A4E, "▶ পরের মিশন", 34 * u);
+        else
+            button(c, B_RETRY, px + 50 * u, py + 392 * u, px + pw / 2f - 14 * u, py + 492 * u,
+                    0xFFEF6C00, "↻ আবার চেষ্টা", 34 * u);
+        button(c, B_MENU, px + pw / 2f + 14 * u, py + 392 * u, px + pw - 50 * u, py + 492 * u,
+                0xFF37474F, "🏠 Menu", 34 * u);
     }
 }

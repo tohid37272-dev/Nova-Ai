@@ -144,4 +144,60 @@ public final class Logic {
     }
 
     public static int clampInt(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+    // ---- Pseudo-3D road (v2) ----
+    /** Perspective scale for a point dz units ahead of camera. */
+    public static float projScale(float cameraDepth, float dz) {
+        return cameraDepth / Math.max(1f, dz);
+    }
+    public static float projX(float screenW, float scale, float worldX, float cameraX) {
+        return screenW / 2f + scale * (worldX - cameraX) * screenW / 2f;
+    }
+    public static float projY(float screenH, float scale, float worldY, float cameraY) {
+        return screenH / 2f - scale * (worldY - cameraY) * screenH / 2f;
+    }
+    /** Lateral overlap of two vehicles centred x1/x2 with widths w1/w2 (road units, road half-width=1). */
+    public static boolean overlap(float x1, float w1, float x2, float w2, float percent) {
+        float half = percent / 2f;
+        float min1 = x1 - w1 * half, max1 = x1 + w1 * half;
+        float min2 = x2 - w2 * half, max2 = x2 + w2 * half;
+        return !(max1 < min2 || min1 > max2);
+    }
+    /** Speed step: gas/brake/drag/offroad. Returns new speed (road units/sec). */
+    public static float speedStep(float speed, boolean gas, boolean brake, float dt,
+                                  float maxSpeed, float accel, boolean offroad) {
+        if (gas) speed += accel * dt;
+        else speed -= accel * 0.35f * dt;              // engine braking
+        if (brake) speed -= accel * 2.2f * dt;
+        speed -= speed * 0.12f * dt;                    // drag
+        if (offroad && speed > maxSpeed * 0.32f)
+            speed -= accel * 1.4f * dt;                 // rough shoulder slows you
+        return clamp(speed, 0f, maxSpeed);
+    }
+    /** Lateral position step with steering + curve centrifugal push. playerX: -1..1 on road. */
+    public static float steerStep(float playerX, float steer, float speedFrac, float dt,
+                                  float handling, float curve) {
+        float dx = dt * handling * (0.35f + 0.65f * speedFrac);
+        playerX += steer * dx;
+        playerX -= curve * speedFrac * dt * 0.31f;      // centrifugal
+        return clamp(playerX, -2.2f, 2.2f);
+    }
+    /** Near miss: passed a car closely at speed without touching. */
+    public static boolean nearMiss(float playerX, float playerW, float carX, float carW,
+                                   float speedFrac) {
+        if (speedFrac < 0.45f) return false;
+        if (overlap(playerX, playerW, carX, carW, 1f)) return false;
+        float gap = Math.abs(playerX - carX) - (playerW + carW) / 2f;
+        return gap >= 0f && gap < 0.16f;
+    }
+    /** Mission finished? type: 0 passenger 1 delivery 2 race 3 coins 4 no-crash. */
+    public static boolean missionDone(int type, float distM, float targetM,
+                                      int collected, int needCount, int crashes) {
+        switch (type) {
+            case 3: return collected >= needCount;
+            case 4: return distM >= targetM && crashes == 0;
+            default: return distM >= targetM;
+        }
+    }
+    public static float metres(float roadUnits) { return roadUnits / 160f; }
 }
