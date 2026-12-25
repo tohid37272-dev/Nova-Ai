@@ -1,0 +1,12 @@
+fastapi
+uvicorn[standard]
+python-multipart
+soundfile
+# CPU torch (Railway has no GPU)
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
+torchaudio
+transformers
+git+https://github.com/ai4bharat/IndicF5.git
+coqui-tts
+piper-tts

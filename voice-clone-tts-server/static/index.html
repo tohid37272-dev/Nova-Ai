@@ -1,0 +1,16 @@
+<!doctype html><html lang="bn"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Md Voice Clone TTS</title>
+<body style="font-family:system-ui;background:#02040a;color:#eaf2ff;max-width:720px;margin:auto;padding:20px">
+<h1>🎙️ Md Voice Clone</h1><p>নিজের গলা clone করে বাংলা বলাও — API key লাগবে না।</p>
+<label>1) গলার sample (6-15s): <input id="sample" type="file" accept="audio/*"></label><br><br>
+<label>2) Sample-এ যা বলেছ: <input id="ref" style="width:100%" placeholder="আমি Md, আমি ভিডিও বানাই"></label><br><br>
+<label>3) যা বলাতে চাও: <textarea id="text" rows="4" style="width:100%">আসসালামু আলাইকুম, আজকের ভিডিওতে সবাইকে স্বাগতম।</textarea></label><br>
+<button id="go" style="background:#2f7bff;color:#fff;border:0;padding:14px 28px;border-radius:12px;font-size:18px">▶ Clone গলায় শুনো</button>
+<p id="msg"></p><audio id="player" controls style="width:100%"></audio>
+<script>
+go.onclick=async()=>{msg.textContent='বানাচ্ছে... প্রথমবার model download-এ সময় লাগতে পারে';
+ const fd=new FormData();fd.append('sample',sample.files[0]);fd.append('text',text.value);fd.append('language','bn');fd.append('ref_text',ref.value);
+ const r=await fetch('/api/clone-tts',{method:'POST',body:fd});
+ if(!r.ok){msg.textContent='Error: '+(await r.text());return}
+ player.src=URL.createObjectURL(await r.blob());player.play();msg.textContent='হইছে ✅ Engine: '+r.headers.get('X-Engine')};
+</script></body></html>
